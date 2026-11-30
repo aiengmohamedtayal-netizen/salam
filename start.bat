@@ -48,9 +48,15 @@ if not exist "%APP_DIR%\node_modules\" (
     cd /d "%APP_DIR%" && call npm install
 )
 
+REM تحديد أمر بايثون (البيئة الافتراضية إن وُجدت، أو بايثون النظام)
+set "PY_CMD=python"
+if exist "%API_DIR%\.venv\Scripts\python.exe" (
+    set "PY_CMD=%API_DIR%\.venv\Scripts\python.exe"
+)
+
 REM 6. تشغيل سيرفر الباك إند (FastAPI) على المنفذ 8000
 echo [1/2] جاري تشغيل سيرفر الباك إند (FastAPI على المنفذ 8000)...
-start "AMAL - Backend API (Port 8000)" /D "%API_DIR%" cmd /k "python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload"
+start "AMAL - Backend API (Port 8000)" /D "%API_DIR%" cmd /k ""%PY_CMD%" -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload"
 
 REM انتظار ثوان للتأكد من إقلاع الباك إند
 ping 127.0.0.1 -n 3 >nul
