@@ -94,6 +94,10 @@ export const STRUCTURED_QUESTIONS = [
           en: 'Persistent insomnia or waking up fatigued',
         },
       },
+      {
+        value: 'other',
+        label: { ar: 'أخرى (أضف إجابتك)', en: 'Other (add your answer)' },
+      },
     ],
   },
   {
@@ -127,6 +131,10 @@ export const STRUCTURED_QUESTIONS = [
           ar: 'أشعر بثقل وصعوبة بالغة في بدء المهام البسيطة',
           en: 'I feel heavy fatigue and severe difficulty starting simple tasks',
         },
+      },
+      {
+        value: 'other',
+        label: { ar: 'أخرى (أضف إجابتك)', en: 'Other (add your answer)' },
       },
     ],
   },
@@ -162,9 +170,68 @@ export const STRUCTURED_QUESTIONS = [
           en: 'I tend to withdraw completely and feel disconnected',
         },
       },
+      {
+        value: 'other',
+        label: { ar: 'أخرى (أضف إجابتك)', en: 'Other (add your answer)' },
+      },
     ],
   },
 ];
+
+/**
+ * Produces an exploratory stress indicator from the reflection and guided answers.
+ * This is intentionally deterministic and non-diagnostic: it summarizes selected
+ * context and broad linguistic signals; it is not a clinical assessment.
+ *
+ * @param {Record<string, string>} answers
+ * @param {string} text
+ * @returns {number} An integer from 0 to 100.
+ */
+export function calculateDerivedDistressLevel(answers = {}, text = '') {
+  const scales = {
+    q_sleep: { stable: 0, fluctuating: 50, exhausted: 100 },
+    q_energy: { energetic: 0, moderate: 50, low_energy: 100 },
+    q_social: { connected: 0, selective: 50, withdrawn: 100 },
+  };
+
+  const factors = [
+    { id: 'q_sleep', weight: 0.35 },
+    { id: 'q_energy', weight: 0.4 },
+    { id: 'q_social', weight: 0.25 },
+  ];
+
+  const structuredScore = factors.reduce(
+    (sum, { id, weight }) => sum + (scales[id][answers[id]] ?? 50) * weight,
+    0
+  );
+
+  const customAnswers = Object.entries(answers)
+    .filter(([key, value]) => key.endsWith('_custom') && typeof value === 'string')
+    .map(([, value]) => value);
+  const analysisText = [text, ...customAnswers].join(' ').trim().toLowerCase();
+
+  if (!analysisText) return Math.round(structuredScore);
+
+  const distressSignals = [
+    /أرق|ارق|قلة النوم|صعوب.{0,12}نوم|لا أنام|لا انام|insomnia|sleepless/,
+    /قلق|توتر|خوف|تفكير مفرط|تفكير زائد|overthink|anxious|worr(?:y|ied)/,
+    /إرهاق|ارهاق|مرهق|إجهاد|اجهاد|مستنزف|fatigue|exhaust/,
+    /ضغط|مسؤوليات|صعوب|لا أستطيع|لا استطيع|مش قادر|overwhelm|pressure|difficult/,
+    /وحدة|عزلة|منعزل|وحيد|alone|isolat/,
+  ];
+  const wellbeingSignals = [
+    /أشعر بالراحة|نوم مريح|أستيقظ نشيط|استيقظ نشيط|هدوء|مستقر|متوازن|طمأنينة/,
+    /feel(?:ing)? rested|restful sleep|calm|steady|balanced|relaxed/,
+  ];
+  const matchingDistressSignals = distressSignals.filter((pattern) => pattern.test(analysisText)).length;
+  const matchingWellbeingSignals = wellbeingSignals.filter((pattern) => pattern.test(analysisText)).length;
+  const textScore = Math.max(
+    0,
+    Math.min(100, 50 + matchingDistressSignals * 9 - matchingWellbeingSignals * 9)
+  );
+
+  return Math.round(structuredScore * 0.6 + textScore * 0.4);
+}
 
 /**
  * Validate input text.

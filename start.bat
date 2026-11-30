@@ -44,7 +44,7 @@ if not exist "%APP_DIR%\.env.local" (
 
 REM 5. فحص وتثبيت حزم الفرونت إند في حال أول تشغيل
 if not exist "%APP_DIR%\node_modules\" (
-    echo [تجهيز] جاري تثبيت مكتبات الفرونت إند لأول مرة (npm install)...
+    echo [تجهيز] جاري تثبيت مكتبات الفرونت إند لأول مرة [npm install]...
     cd /d "%APP_DIR%" && call npm install
 )
 

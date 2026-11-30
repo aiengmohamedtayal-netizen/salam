@@ -1,0 +1,11 @@
+{
+  "retriever_model": "intfloat/multilingual-e5-small",
+  "nli_model": "MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7",
+  "thresholds": {
+    "min_length": 10,
+    "retrieval_threshold": 0.84,
+    "entail_verified_threshold": 0.75,
+    "contra_misleading_threshold": 0.65
+  },
+  "schema_version": "1.0.0"
+}

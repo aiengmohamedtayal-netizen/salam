@@ -44,7 +44,7 @@ from app.auth import (  # noqa: E402
     require_csrf,
     save_assessment,
     send_registration_otp,
-    update_user_name,
+    update_user_profile,
     update_user_password,
     verify_otp_code,
 )
@@ -109,6 +109,18 @@ class ProfilePayload(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
     name: str = Field(min_length=1, max_length=100)
+    avatar: str | None = Field(default=None, max_length=2_000_000)
+
+    @field_validator("avatar")
+    @classmethod
+    def validate_avatar(cls, value: str | None) -> str | None:
+        if not value:
+            return None
+        if value.startswith("/avatars/notion-avatar-") and value.endswith(".png"):
+            return value
+        if re.fullmatch(r"data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+", value):
+            return value
+        raise ValueError("Avatar must be a supported image")
 
 
 class PasswordChangePayload(BaseModel):
@@ -141,9 +153,12 @@ def error_response(status_code: int, code: str, message: str, request_id: str) -
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    # No trained model artifact is included in the repository. Readiness remains
-    # false until a reviewed inference adapter and its verified manifest exist.
     initialize_database()
+    # Initialize Radar NLP engine in a thread so it doesn't block the event loop.
+    # If weights fail to load the service stays None and the endpoint returns 503.
+    import asyncio
+    from salam_nlp.radar.service import initialize_radar
+    await asyncio.get_event_loop().run_in_executor(None, initialize_radar)
     yield
 
 
@@ -411,7 +426,7 @@ async def auth_me(request: Request, response: Response, user: dict = Depends(cur
 
 @app.patch("/api/v1/auth/profile")
 async def auth_update_profile(payload: ProfilePayload, user: dict = Depends(current_user), _: None = Depends(require_csrf)):
-    return {"user": update_user_name(user["id"], payload.name)}
+    return {"user": update_user_profile(user["id"], payload.name, payload.avatar)}
 
 
 @app.post("/api/v1/auth/password")
@@ -463,8 +478,59 @@ async def analyze_text(request: Request, payload: AnalysisRequest, user: dict = 
 
 @app.post("/api/v1/analysis/claims")
 @limiter.limit(settings.rate_limit)
-async def verify_claim(request: Request, payload: AnalysisRequest, user: dict = Depends(current_user), _: None = Depends(require_csrf)):
-    return error_response(503, "VERIFICATION_UNAVAILABLE", "No evidence verification provider is configured.", request.state.request_id)
+async def verify_claim(
+    request: Request,
+    payload: AnalysisRequest,
+    user: dict | None = Depends(optional_user),
+    _: None = Depends(optional_csrf),
+):
+    request_id = request.state.request_id
+
+    # ── 1. Length guard (before any service call) ───────────────────────────
+    # min_length check mirrors radar_config.json thresholds.min_length = 10
+    text = payload.text  # already stripped by AnalysisRequest validator
+    if len(text) < 10:
+        # Return structured insufficient_input — do NOT echo user text
+        return JSONResponse(
+            status_code=200,
+            content={
+                "api_status": "insufficient_input",
+                "status": "insufficient_input",
+                "confidence": "منخفض",
+                "confidenceEn": "Low",
+                "indicators": [],
+                "indicatorsEn": [],
+                "explanation": "النص المُدخل قصير جداً لإجراء تحليل موثوق. يرجى إدخال ادعاء أو خبر أطول (10 أحرف على الأقل).",
+                "explanationEn": "The submitted text is too short for a reliable analysis. Please enter a longer claim (at least 10 characters).",
+                "matchedEvidence": None,
+                "sources": [],
+                "disclaimer": "التقييم استرشادي مبني على رصد مؤشرات الشك ومضاهاة قاعدة الأدلة المتاحة ولا يُغني عن التوثيق المستقل.",
+                "disclaimerEn": "This assessment is indicative and does not replace independent verification.",
+                "request_id": request_id,
+            },
+        )
+
+    # ── 2. Service availability check ──────────────────────────────────────
+    from salam_nlp.radar.service import get_radar_service
+    service = get_radar_service()
+    if service is None:
+        return error_response(
+            503,
+            "VERIFICATION_UNAVAILABLE",
+            "The evidence verification engine is temporarily unavailable.",
+            request_id,
+        )
+
+    # ── 3. Run pipeline in thread pool (CPU-bound NLI inference) ───────────
+    # PRIVACY: text is passed only in this call stack. Never logged or stored.
+    try:
+        result = await run_in_threadpool(service.run, text, payload.language)
+    except Exception:
+        logger.error("radar_claim_error request_id=%s", request_id)
+        return error_response(503, "VERIFICATION_UNAVAILABLE", "Verification could not be completed.", request_id)
+
+    result["request_id"] = request_id
+    return JSONResponse(status_code=200, content=result)
 
 
 @app.post("/api/v1/analysis/multimodal")

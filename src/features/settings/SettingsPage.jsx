@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, Check, Download, Globe2, KeyRound, Languages, LockKeyhole,
-  LogOut, Moon, Palette, ShieldCheck, Sun, Trash2, UserRound,
+  LogOut, Moon, Palette, ShieldCheck, Sun, Trash2, Upload, UserRound,
 } from 'lucide-react';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
@@ -73,6 +73,38 @@ const THEME_PALETTES = [
   },
 ];
 
+const NOTION_AVATARS = Array.from(
+  { length: 10 },
+  (_, index) => `/avatars/notion-avatar-${String(index + 1).padStart(2, '0')}.png`
+);
+
+async function createAvatarDataUrl(file) {
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+    throw new Error('UNSUPPORTED_IMAGE');
+  }
+
+  const sourceUrl = URL.createObjectURL(file);
+  try {
+    const image = await new Promise((resolve, reject) => {
+      const element = new Image();
+      element.onload = () => resolve(element);
+      element.onerror = reject;
+      element.src = sourceUrl;
+    });
+    const maxSide = 512;
+    const scale = Math.min(1, maxSide / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('IMAGE_PROCESSING_FAILED');
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/webp', 0.85);
+  } finally {
+    URL.revokeObjectURL(sourceUrl);
+  }
+}
+
 export function SettingsPage() {
   const { t, language, setLanguage } = useTranslation();
   const { theme, setTheme, colorPalette = 'default', setColorPalette } = useTheme();
@@ -81,6 +113,8 @@ export function SettingsPage() {
   const location = useLocation();
 
   const [name, setName] = useState(user?.name || '');
+  const [avatar, setAvatar] = useState(user?.avatar || '');
+  const [avatarError, setAvatarError] = useState('');
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileNotice, setProfileNotice] = useState(null);
   const [currentPassword, setCurrentPassword] = useState('');
@@ -115,6 +149,11 @@ export function SettingsPage() {
     return () => controller.abort();
   }, []);
 
+  useEffect(() => {
+    setName(user?.name || '');
+    setAvatar(user?.avatar || '');
+  }, [user?.name, user?.avatar]);
+
   const handleLanguageChange = (nextLanguage) => {
     setLanguage(nextLanguage);
     const localizedPath = location.pathname.replace(/^\/(ar|en)(?=\/|$)/, `/${nextLanguage}`);
@@ -126,12 +165,24 @@ export function SettingsPage() {
     setProfileNotice(null);
     setProfileSaving(true);
     try {
-      await updateProfile(name.trim());
+      await updateProfile(name.trim(), avatar);
       setProfileNotice({ type: 'success', message: t('settings.profileSaved') });
     } catch {
       setProfileNotice({ type: 'error', message: t('settings.actionFailed') });
     } finally {
       setProfileSaving(false);
+    }
+  };
+
+  const handleAvatarUpload = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setAvatarError('');
+    try {
+      setAvatar(await createAvatarDataUrl(file));
+    } catch {
+      setAvatarError(language === 'en' ? 'Choose a PNG, JPEG, or WebP image.' : 'يرجى اختيار صورة بصيغة PNG أو JPEG أو WebP.');
     }
   };
 
@@ -256,10 +307,40 @@ export function SettingsPage() {
             <SectionHeading icon={UserRound} title={t('settings.profile')} description={t('settings.profileDescription')} />
             {profileNotice && <Alert className="mb-4" variant={profileNotice.type}>{profileNotice.message}</Alert>}
             <form onSubmit={handleProfileSave} className="grid gap-4 sm:grid-cols-2">
+              <div className="sm:col-span-2 rounded-2xl border border-surface-border bg-surface-muted/50 p-4">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+                  <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-primary-200 bg-surface-card shadow-sm">
+                    {avatar ? <img src={avatar} alt="" className="h-full w-full object-cover" /> : <UserRound className="h-9 w-9 text-primary-600" aria-hidden="true" />}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold text-text-primary">{language === 'en' ? 'Profile picture' : 'الصورة الشخصية'}</p>
+                    <p className="mt-1 text-xs leading-relaxed text-text-muted">{language === 'en' ? 'Upload your photo or choose one of the illustrated avatars.' : 'ارفع صورتك أو اختر أحد الأفـاتارات المرسومة.'}</p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-surface-border bg-surface-card px-3 text-xs font-semibold text-text-primary hover:bg-surface-muted">
+                        <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                        {language === 'en' ? 'Upload photo' : 'رفع صورة'}
+                        <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={handleAvatarUpload} />
+                      </label>
+                      {avatar && <Button type="button" variant="ghost" size="sm" onClick={() => setAvatar('')}>{language === 'en' ? 'Remove' : 'إزالة'}</Button>}
+                    </div>
+                    {avatarError && <p className="mt-2 text-xs font-semibold text-error" role="alert">{avatarError}</p>}
+                  </div>
+                </div>
+                <div className="mt-4 grid grid-cols-5 gap-2 sm:grid-cols-10" role="radiogroup" aria-label={language === 'en' ? 'Illustrated avatars' : 'الأفاتارات المرسومة'}>
+                  {NOTION_AVATARS.map((avatarPath, index) => {
+                    const selected = avatar === avatarPath;
+                    return (
+                      <button key={avatarPath} type="button" role="radio" aria-checked={selected} onClick={() => { setAvatar(avatarPath); setAvatarError(''); }} className={cn('aspect-square overflow-hidden rounded-xl border-2 bg-surface-card transition hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500', selected ? 'border-primary-600 ring-2 ring-primary-300' : 'border-transparent hover:border-primary-300')}>
+                        <img src={avatarPath} alt={language === 'en' ? `Avatar ${index + 1}` : `أفاتار ${index + 1}`} className="h-full w-full object-cover" />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
               <Input id="settings-name" label={t('auth.nameLabel')} value={name} onChange={(event) => setName(event.target.value)} required maxLength={100} />
               <Input id="settings-email" type="email" label={t('auth.emailLabel')} value={user?.email || ''} readOnly disabled helperText={t('settings.emailFixed')} />
               <div className="sm:col-span-2">
-                <Button type="submit" loading={profileSaving} disabled={!name.trim() || name.trim() === user?.name}>{t('settings.saveProfile')}</Button>
+                <Button type="submit" loading={profileSaving} disabled={!name.trim() || (name.trim() === user?.name && avatar === (user?.avatar || ''))}>{t('settings.saveProfile')}</Button>
               </div>
             </form>
           </Card>

@@ -42,21 +42,14 @@ export function JellySlider({
   unit = '',
   className = '',
   ariaLabel,
+  readOnly = false,
 }) {
   const { direction, t } = useTranslation();
   const isRTL = direction === 'rtl';
   const filterId = useId().replace(/:/g, '_') + '_goo';
+  const initialValue = controlledValue ?? defaultValue;
 
-  const [currentVal, setCurrentVal] = useState(
-    controlledValue !== undefined ? controlledValue : defaultValue
-  );
-
-  // Sync controlled value
-  useEffect(() => {
-    if (controlledValue !== undefined) {
-      setCurrentVal(controlledValue);
-    }
-  }, [controlledValue]);
+  const [currentVal, setCurrentVal] = useState(initialValue);
 
   // DOM refs
   const railRef = useRef(null);
@@ -80,8 +73,8 @@ export function JellySlider({
 
   const stateRef = useRef({
     Wd: 320,
-    ratio: (defaultValue - min) / (max - min),
-    value: defaultValue,
+    ratio: (initialValue - min) / (max - min),
+    value: initialValue,
     dragging: false,
     hover: false,
     lifted: false,
@@ -116,12 +109,24 @@ export function JellySlider({
 
   // Initialize springs
   const springsRef = useRef({
-    X: createSpring(toX(defaultValue), 900, 50),
-    DX: createSpring(toX(defaultValue), 260, 18),
+    X: createSpring(toX(initialValue), 900, 50),
+    DX: createSpring(toX(initialValue), 260, 18),
     DY: createSpring(CY, 420, 22),
     DS: createSpring(REST_DROP, 420, 22),
     PS: createSpring(1, 520, 16),
   });
+
+  // A controlled value must update both the displayed number and the physics target.
+  // Without this, the label changes while the thumb remains at its former position.
+  useEffect(() => {
+    if (controlledValue === undefined) return;
+
+    const nextValue = clamp(controlledValue, min, max);
+    setCurrentVal(nextValue);
+    stateRef.current.value = nextValue;
+    tuneSpring(springsRef.current.X, 420, 34);
+    springsRef.current.X.t = toX(nextValue);
+  }, [controlledValue, min, max, toX]);
 
   // Rubber resistance past edges
   const rubber = (x, minX, maxX, d = 18) => {
@@ -263,6 +268,7 @@ export function JellySlider({
 
   // Pointer event handlers
   const handlePointerDown = (e) => {
+    if (readOnly) return;
     stateRef.current.dragging = true;
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -276,6 +282,7 @@ export function JellySlider({
   };
 
   const handlePointerMove = (e) => {
+    if (readOnly) return;
     if (!stateRef.current.dragging) return;
     const lx = getLocalX(e);
     springsRef.current.X.t = rubber(lx, R, stateRef.current.Wd - R);
@@ -298,6 +305,7 @@ export function JellySlider({
   };
 
   const handleKeyDown = (e) => {
+    if (readOnly) return;
     const isArrow = ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(e.key);
     if (!isArrow) return;
     e.preventDefault();
@@ -402,7 +410,7 @@ export function JellySlider({
           stateRef.current.hover = false;
           syncTargets();
         }}
-        className="relative h-[32px] touch-none cursor-pointer"
+        className={cn('relative h-[32px] touch-none', readOnly ? 'cursor-default' : 'cursor-pointer')}
       >
         {/* Track & Fill */}
         <div className="track absolute inset-x-0 top-[13px] h-[6px] rounded-full bg-surface-muted dark:bg-slate-800 border border-surface-border overflow-hidden">
@@ -443,20 +451,20 @@ export function JellySlider({
         {/* Accessible Keyboard & Screen Reader Thumb */}
         <div
           ref={hitRef}
-          role="slider"
-          tabIndex={0}
+          role={readOnly ? 'meter' : 'slider'}
+          tabIndex={readOnly ? -1 : 0}
           aria-label={ariaLabel || label || t('common.step')}
           aria-valuemin={min}
           aria-valuemax={max}
           aria-valuenow={currentVal}
-          onKeyDown={handleKeyDown}
-          onFocus={(e) => {
+          onKeyDown={readOnly ? undefined : handleKeyDown}
+          onFocus={readOnly ? undefined : (e) => {
             if (e.target.matches(':focus-visible')) {
               stateRef.current.lifted = true;
               syncTargets();
             }
           }}
-          onBlur={() => {
+          onBlur={readOnly ? undefined : () => {
             stateRef.current.lifted = false;
             syncTargets();
           }}

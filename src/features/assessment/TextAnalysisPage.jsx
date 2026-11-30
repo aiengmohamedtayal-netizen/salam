@@ -41,9 +41,9 @@ export function TextAnalysisPage() {
         </p>
 
         {/* Ambient Neural Network Visual */}
-        <div className="w-full max-w-sm h-32 mx-auto relative flex items-center justify-center">
+        <div className="relative mx-auto mt-2 flex h-44 w-full max-w-md items-center justify-center overflow-hidden sm:h-48">
           <Suspense fallback={<div className="w-8 h-8 border-2 border-teal-500/30 border-t-teal-500 rounded-full animate-spin" />}>
-            <SalamNeuralNetwork state="idle" className="w-full h-full" />
+            <SalamNeuralNetwork state="idle" className="h-full w-full !min-h-0" />
           </Suspense>
         </div>
       </div>

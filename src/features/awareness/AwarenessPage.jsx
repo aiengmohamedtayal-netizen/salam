@@ -1,11 +1,16 @@
 import { useState } from 'react';
-import { Clock } from 'lucide-react';
+import { Clock, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Dialog } from '@/components/ui/Dialog';
 import { Accordion } from '@/components/ui/Accordion';
 import { Icon3D } from '@/components/ui/Icon3D';
+import { Alert } from '@/components/ui/Alert';
+import {
+  generateAwarenessArticleWithSovereign,
+  generateCulturalMythsWithSovereign,
+} from '@/services/sovereignClient';
 import {
   AWARENESS_ARTICLES,
   CULTURAL_MYTHS_FACTS,
@@ -14,11 +19,44 @@ import { useTranslation } from '@/context/LanguageContext';
 
 export function AwarenessPage() {
   const [selectedArticle, setSelectedArticle] = useState(null);
+  const [generatedArticles, setGeneratedArticles] = useState([]);
+  const [generatedMyths, setGeneratedMyths] = useState([]);
+  const [generationTarget, setGenerationTarget] = useState(null);
+  const [generationError, setGenerationError] = useState('');
   const { t, language } = useTranslation();
   const isEn = language === 'en';
 
   // Accordion format for Myths vs Facts
-  const mythAccordionItems = CULTURAL_MYTHS_FACTS.map((item) => {
+  const articles = [...AWARENESS_ARTICLES, ...generatedArticles];
+  const myths = [...CULTURAL_MYTHS_FACTS, ...generatedMyths];
+
+  const handleGenerateArticle = async () => {
+    setGenerationTarget('article');
+    setGenerationError('');
+    try {
+      const article = await generateAwarenessArticleWithSovereign();
+      setGeneratedArticles((current) => [article, ...current]);
+    } catch {
+      setGenerationError(isEn ? 'Unable to generate an article right now. Please try again.' : 'تعذّر توليد المقال الآن. يرجى المحاولة مرة أخرى.');
+    } finally {
+      setGenerationTarget(null);
+    }
+  };
+
+  const handleGenerateMyths = async () => {
+    setGenerationTarget('myths');
+    setGenerationError('');
+    try {
+      const newMyths = await generateCulturalMythsWithSovereign();
+      setGeneratedMyths((current) => [...newMyths, ...current]);
+    } catch {
+      setGenerationError(isEn ? 'Unable to generate concepts right now. Please try again.' : 'تعذّر توليد المفاهيم الآن. يرجى المحاولة مرة أخرى.');
+    } finally {
+      setGenerationTarget(null);
+    }
+  };
+
+  const mythAccordionItems = myths.map((item) => {
     const mythText = isEn && item.mythEn ? item.mythEn : item.myth;
     const factText = isEn && item.factEn ? item.factEn : item.fact;
 
@@ -71,11 +109,19 @@ export function AwarenessPage() {
                 </p>
               </div>
             </div>
-            <Badge variant="info">{t('awareness.reviewedBadge')}</Badge>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Badge variant="info">{t('awareness.reviewedBadge')}</Badge>
+              <Button variant="secondary" size="sm" onClick={handleGenerateArticle} loading={generationTarget === 'article'} disabled={generationTarget !== null}>
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                {isEn ? 'Generate article with AI' : 'توليد مقال بالذكاء الاصطناعي'}
+              </Button>
+            </div>
           </div>
 
+          {generationError && <Alert variant="error">{generationError}</Alert>}
+
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {AWARENESS_ARTICLES.map((article) => {
+            {articles.map((article) => {
               const artTitle = isEn && article.titleEn ? article.titleEn : article.title;
               const artCat = isEn && article.categoryEn ? article.categoryEn : article.category;
               const artTime = isEn && article.readTimeEn ? article.readTimeEn : article.readTime;
@@ -138,7 +184,13 @@ export function AwarenessPage() {
                 </p>
               </div>
             </div>
-            <Badge variant="attention">{t('awareness.destigmaBadge')}</Badge>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Badge variant="attention">{t('awareness.destigmaBadge')}</Badge>
+              <Button variant="secondary" size="sm" onClick={handleGenerateMyths} loading={generationTarget === 'myths'} disabled={generationTarget !== null}>
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                {isEn ? 'Generate concepts with AI' : 'توليد مفاهيم شائعة بالذكاء الاصطناعي'}
+              </Button>
+            </div>
           </div>
 
           <Accordion items={mythAccordionItems} allowMultiple defaultOpen={['mf_1']} />
@@ -151,7 +203,7 @@ export function AwarenessPage() {
               <Icon3D name="meditation" size="lg" className="w-12 h-12 object-contain drop-shadow-md" />
             </div>
             <div>
-              <h3 className="text-lg font-bold">{t('awareness.breathingTitle')}</h3>
+              <h3 className="text-lg font-bold !text-white">{t('awareness.breathingTitle')}</h3>
               <span className="text-xs text-teal-200">{t('awareness.breathingSubtitle')}</span>
             </div>
           </div>

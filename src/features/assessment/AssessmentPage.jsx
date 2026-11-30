@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, lazy, Suspense } from 'react';
+import { useCallback, useEffect, useMemo, useState, lazy, Suspense } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
@@ -32,6 +32,7 @@ import { AdaptiveAssessmentUI } from './components/AdaptiveAssessmentUI';
 import {
   ANALYSIS_STAGES,
   STRUCTURED_QUESTIONS,
+  calculateDerivedDistressLevel,
   validateAssessmentInput,
   analyzeTextAssessment,
 } from '@/services/assessmentService';
@@ -55,7 +56,6 @@ export function AssessmentPage() {
 
   // Form states
   const [inputText, setInputText] = useState('');
-  const [distressLevel, setDistressLevel] = useState(45);
   const [answers, setAnswers] = useState({
     q_sleep: 'fluctuating',
     q_energy: 'moderate',
@@ -121,6 +121,10 @@ export function AssessmentPage() {
   };
 
   const samplePrompts = t('assessment.input.samples') || [];
+  const distressLevel = useMemo(
+    () => calculateDerivedDistressLevel(answers, inputText),
+    [answers, inputText]
+  );
 
   // Handler: Start from Onboarding
   const handleProceedFromOnboarding = () => {
@@ -140,8 +144,25 @@ export function AssessmentPage() {
       return;
     }
 
+    const unansweredCustomField = STRUCTURED_QUESTIONS.find(
+      (question) =>
+        answers[question.id] === 'other' &&
+        !answers[`${question.id}_custom`]?.trim()
+    );
+    if (unansweredCustomField) {
+      setValidationError(
+        language === 'ar'
+          ? `يرجى كتابة إجابتك في قسم «${resolveQuestionText(unansweredCustomField.category, language)}».`
+          : `Please enter your answer for “${resolveQuestionText(unansweredCustomField.category, language)}”.`
+      );
+      return;
+    }
+
     setValidationError('');
-    setAnswers((prev) => ({ ...prev, distress_level: distressLevel }));
+    setAnswers((prev) => ({
+      ...prev,
+      distress_level: calculateDerivedDistressLevel(prev, inputText),
+    }));
     setStep('adaptive');
   };
 
@@ -486,6 +507,7 @@ export function AssessmentPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   {STRUCTURED_QUESTIONS.map((q) => {
                     const categoryLabel = resolveQuestionText(q.category, language);
+                    const isOtherSelected = answers[q.id] === 'other';
                     return (
                       <div
                         key={q.id}
@@ -496,9 +518,15 @@ export function AssessmentPage() {
                         </span>
                         <select
                           value={answers[q.id]}
-                          onChange={(e) =>
-                            setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))
-                          }
+                          onChange={(e) => {
+                            const selectedValue = e.target.value;
+                            setAnswers((prev) => ({
+                              ...prev,
+                              [q.id]: selectedValue,
+                              ...(selectedValue === 'other' ? {} : { [`${q.id}_custom`]: '' }),
+                            }));
+                            if (validationError) setValidationError('');
+                          }}
                           className="w-full text-xs p-2 rounded-lg bg-surface-card border border-surface-border text-text-primary focus:outline-none focus:ring-1 focus:ring-teal-500"
                         >
                           {q.options.map((opt) => (
@@ -507,13 +535,36 @@ export function AssessmentPage() {
                             </option>
                           ))}
                         </select>
+                        {isOtherSelected && (
+                          <label className="block pt-1">
+                            <span className="sr-only">
+                              {language === 'ar'
+                                ? `أضف إجابتك لسؤال ${categoryLabel}`
+                                : `Add your answer for ${categoryLabel}`}
+                            </span>
+                            <input
+                              type="text"
+                              value={answers[`${q.id}_custom`] || ''}
+                              onChange={(e) => {
+                                setAnswers((prev) => ({
+                                  ...prev,
+                                  [`${q.id}_custom`]: e.target.value,
+                                }));
+                                if (validationError) setValidationError('');
+                              }}
+                              maxLength={240}
+                              placeholder={language === 'ar' ? 'اكتب إجابتك هنا' : 'Write your answer here'}
+                              className="w-full rounded-lg border border-surface-border bg-surface-card p-2 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-teal-500"
+                            />
+                          </label>
+                        )}
                       </div>
                     );
                   })}
                 </div>
               </div>
 
-              {/* Interactive Distress / Stress Level Rating with Jelly Slider */}
+              {/* Derived stress indicator — calculated from the selections above. */}
               <div className="pt-4 border-t border-surface-border space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="space-y-0.5">
@@ -521,14 +572,14 @@ export function AssessmentPage() {
                       <Icon3D name="heart" size="xs" className="w-4 h-4 shrink-0" />
                       <span>
                         {language === 'ar'
-                          ? 'مستوى الإجهاد النفسي الذاتي اللحظي'
-                          : 'Self-Reported Distress Level'}
+                          ? 'مؤشر الإجهاد النفسي التقديري'
+                          : 'Estimated Stress Indicator'}
                       </span>
                     </h3>
                     <p className="text-xs text-text-muted">
                       {language === 'ar'
-                        ? 'اسحب المؤشر الهلامي لتحديد مستوى التوتر أو الإجهاد الذي تشعر به الآن'
-                        : 'Drag the jelly slider to indicate the level of stress or tension you feel right now'}
+                        ? 'يُحتسب تلقائياً من وصفك واختياراتك المتعلقة بالنوم والطاقة والتواصل الاجتماعي.'
+                        : 'Calculated automatically from your reflection and earlier sleep, energy, and social-connection selections.'}
                     </p>
                   </div>
                   <Badge variant="primary" size="sm" className="font-mono text-xs px-2.5 py-0.5">
@@ -539,11 +590,11 @@ export function AssessmentPage() {
                 <div className="flex justify-center py-5 px-4 bg-surface-muted/40 rounded-2xl border border-surface-border/60 overflow-hidden">
                   <JellySlider
                     value={distressLevel}
-                    onChange={setDistressLevel}
                     min={0}
                     max={100}
                     unit="%"
-                    ariaLabel={language === 'ar' ? 'مستوى الإجهاد النفسي' : 'Distress Level'}
+                    readOnly
+                    ariaLabel={language === 'ar' ? 'مؤشر الإجهاد النفسي التقديري' : 'Estimated stress indicator'}
                   />
                 </div>
               </div>

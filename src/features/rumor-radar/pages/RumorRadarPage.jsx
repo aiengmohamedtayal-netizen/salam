@@ -26,20 +26,23 @@ export function RumorRadarPage() {
   };
 
   const handleNewAnalysisResult = (newClaim) => {
-    // Optionally prepend verified claim to current feed for immediate inspection
+    if (!newClaim) return;
+    const text = newClaim.claimText || '';
+    const textEn = newClaim.claimTextEn || text;
+    // Prepend verified claim to current feed for immediate inspection
     const claimWithId = {
       ...newClaim,
       id: `claim-${Date.now()}`,
-      title: newClaim.claimText.slice(0, 60) + '...',
-      titleEn: (newClaim.claimTextEn || newClaim.claimText).slice(0, 60) + '...',
+      title: text.length > 60 ? text.slice(0, 60) + '...' : (text || 'ادعاء تم فحصه'),
+      titleEn: textEn.length > 60 ? textEn.slice(0, 60) + '...' : (textEn || 'Analyzed claim'),
       sourceOrigin: 'إدخال المستخدم اللحظي (فحص مباشر)',
       sourceOriginEn: 'User live input (direct inspection)',
       publishedAt: 'الآن',
       publishedAtEn: 'Just now',
       updatedAt: 'الآن',
       updatedAtEn: 'Just now',
-      summary: newClaim.explanation,
-      summaryEn: newClaim.explanationEn || newClaim.explanation,
+      summary: newClaim.explanation || '',
+      summaryEn: newClaim.explanationEn || newClaim.explanation || '',
     };
     setClaimsList((prev) => [claimWithId, ...prev]);
   };

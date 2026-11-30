@@ -66,10 +66,10 @@ export function AuthProvider({ children }) {
   const sendOtp = useCallback((email, name = '') => request('/api/v1/auth/send-otp', { method: 'POST', body: JSON.stringify({ email, name }) }), []);
   const verifyOtp = useCallback((email, code) => request('/api/v1/auth/verify-otp', { method: 'POST', body: JSON.stringify({ email, code }) }), []);
 
-  const updateProfile = useCallback(async (name) => {
+  const updateProfile = useCallback(async (name, avatar) => {
     const body = await request('/api/v1/auth/profile', {
       method: 'PATCH',
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, avatar: avatar || null }),
       headers: csrfHeaders(),
     });
     setUser(body.user);

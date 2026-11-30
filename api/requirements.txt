@@ -4,3 +4,9 @@ pydantic-settings>=2.7,<3
 slowapi>=0.1.9,<1
 httpx>=0.28,<1
 google-auth[requests]>=2.37,<3
+# Radar NLP engine dependencies
+torch>=2.2,<3
+transformers>=4.40,<5
+sentence-transformers>=3.0,<4
+sentencepiece>=0.2,<1
+numpy>=1.26,<3

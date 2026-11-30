@@ -27,12 +27,14 @@ export function ClaimVerificationInput({ onAnalysisResult }) {
   const isEn = language === 'en';
 
   const [claimInput, setClaimInput] = useState('');
+  const [submittedText, setSubmittedText] = useState('');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [activeAnalysis, setActiveAnalysis] = useState(null);
 
   const handleVerify = async (e) => {
     e.preventDefault();
+    setErrorMessage('');
     const trimmed = claimInput.trim();
 
     if (!trimmed || trimmed.length < 10) {
@@ -42,21 +44,42 @@ export function ClaimVerificationInput({ onAnalysisResult }) {
           : 'أدخل ادعاءً أو محتوى كافياً لإجراء التحقق (10 أحرف على الأقل).'
       );
       setActiveAnalysis(null);
+      setSubmittedText('');
       return;
     }
 
-    setErrorMessage('');
+    setSubmittedText(trimmed);
     setIsAnalyzing(true);
     setActiveAnalysis(null);
 
     try {
       const result = await verifyClaim(trimmed, language);
-      setActiveAnalysis(result);
-      if (onAnalysisResult) onAnalysisResult(result);
+      const analysisWithText = { ...result, claimText: trimmed };
+      setActiveAnalysis(analysisWithText);
+      try {
+        if (onAnalysisResult) onAnalysisResult(analysisWithText);
+      } catch (feedError) {
+        console.warn('Failed to update feed with verified claim:', feedError);
+      }
     } catch (error) {
-      const message = isEn
-        ? 'Claim verification is unavailable because no evidence verification service is configured.'
-        : 'التحقق من الادعاءات غير متاح حالياً لعدم إعداد خدمة مراجعة المصادر.';
+      let message;
+      if (error?.code === 'UNAUTHORIZED') {
+        message = isEn
+          ? 'Please log in to your account to verify claims.'
+          : 'يرجى تسجيل الدخول لحسابك للتحقق من الادعاءات.';
+      } else if (error?.code === 'RATE_LIMITED') {
+        message = isEn
+          ? 'Too many requests. Please wait a moment and try again.'
+          : 'تم تجاوز الحد المسموح من الطلبات مؤقتاً. يرجى المحاولة بعد قليل.';
+      } else if (error?.code === 'VERIFICATION_UNAVAILABLE') {
+        message = isEn
+          ? 'Claim verification is temporarily unavailable. Please try again later.'
+          : 'خدمة التحقق من الادعاءات غير متاحة مؤقتاً. يرجى المحاولة لاحقاً.';
+      } else {
+        message = isEn
+          ? 'An error occurred during verification. Please try again.'
+          : 'حدث خطأ أثناء فحص الادعاء. يرجى المحاولة مرة أخرى.';
+      }
       setErrorMessage(`${message}${error?.requestId ? ` (${error.requestId})` : ''}`);
     } finally {
       setIsAnalyzing(false);
@@ -65,6 +88,7 @@ export function ClaimVerificationInput({ onAnalysisResult }) {
 
   const handleReset = () => {
     setClaimInput('');
+    setSubmittedText('');
     setErrorMessage('');
     setActiveAnalysis(null);
   };
@@ -203,18 +227,18 @@ export function ClaimVerificationInput({ onAnalysisResult }) {
                   {isEn ? 'Evaluated Claim:' : 'الادعاء المدخل:'}
                 </span>
                 <p className="text-xs sm:text-sm font-semibold text-text-primary leading-relaxed">
-                  «{activeAnalysis.claimText}»
+                  «{submittedText || activeAnalysis.claimText}»
                 </p>
               </div>
 
-              {/* Why Flagged */}
+              {/* Why Flagged / Indicators Header */}
               <div className="space-y-2 pt-2">
                 <span className="text-xs font-bold text-text-primary flex items-center gap-1.5">
                   <HelpCircle className="h-4 w-4 text-teal-700" aria-hidden="true" />
                   <span>
-                    {isEn
-                      ? 'Why is this narrative under review? (Observed Indicators):'
-                      : 'لماذا تم وضع هذا الادعاء تحت المراجعة؟ (مؤشرات الرصد):'}
+                    {activeAnalysis.status === 'verified'
+                      ? (isEn ? 'Linguistic & Contextual Monitoring Indicators:' : 'مؤشرات الرصد والتدقيق اللغوي:')
+                      : (isEn ? 'Why is this narrative under review? (Observed Indicators):' : 'لماذا تم وضع هذا الادعاء تحت المراجعة؟ (مؤشرات الرصد):')}
                   </span>
                 </span>
                 {(isEn ? activeAnalysis.indicatorsEn : activeAnalysis.indicators).length > 0 ? (

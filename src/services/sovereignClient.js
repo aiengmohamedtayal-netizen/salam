@@ -86,6 +86,78 @@ function extractJsonArray(rawText) {
   return null;
 }
 
+function extractJsonObject(rawText) {
+  if (!rawText) return null;
+  const cleaned = rawText.trim().replace(/^```(?:json)?\s*|\s*```$/g, '');
+  try {
+    const parsed = JSON.parse(cleaned);
+    return parsed && !Array.isArray(parsed) && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    const objectMatch = cleaned.match(/\{[\s\S]*\}/);
+    if (!objectMatch) return null;
+    try {
+      const parsed = JSON.parse(objectMatch[0]);
+      return parsed && !Array.isArray(parsed) ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+}
+
+/** Generates one bilingual, educational awareness article suitable for AMAL. */
+export async function generateAwarenessArticleWithSovereign() {
+  const rawText = await askSovereign(
+    `أنشئ مقال توعوي جديد لمنصة أمل عن الصحة النفسية، دون تشخيص أو ادعاءات علاجية. أرجع JSON صالحاً فقط بهذا الشكل:
+{"title":"عنوان عربي","titleEn":"English title","category":"فئة عربية","categoryEn":"English category","readTime":"4 دقائق","readTimeEn":"4 min read","summary":"ملخص عربي","summaryEn":"English summary","content":"مقال عربي منظم وقصير","contentEn":"Structured concise English article"}`,
+    {
+      systemPrompt: 'You create evidence-informed mental-health awareness content. Return only valid JSON, with no markdown fences or medical diagnosis.',
+    }
+  );
+  const article = extractJsonObject(rawText);
+  if (!article?.title || !article?.content || !article?.titleEn || !article?.contentEn) {
+    throw new Error('INVALID_AWARENESS_ARTICLE');
+  }
+  return {
+    id: `ai-article-${Date.now()}`,
+    title: article.title,
+    titleEn: article.titleEn,
+    category: article.category || 'وعي نفسي',
+    categoryEn: article.categoryEn || 'Mental Health Awareness',
+    readTime: article.readTime || '4 دقائق',
+    readTimeEn: article.readTimeEn || '4 min read',
+    summary: article.summary || article.content.slice(0, 180),
+    summaryEn: article.summaryEn || article.contentEn.slice(0, 180),
+    content: article.content,
+    contentEn: article.contentEn,
+    isAiGenerated: true,
+  };
+}
+
+/** Generates two bilingual mental-health myths paired with educational corrections. */
+export async function generateCulturalMythsWithSovereign() {
+  const rawText = await askSovereign(
+    `أنشئ مفهومين شائعين غير دقيقين عن الصحة النفسية مع تصحيح توعوي مسؤول لكل منهما. أرجع JSON array فقط، وكل عنصر بالشكل:
+{"myth":"مفهوم عربي","mythEn":"English misconception","fact":"تصحيح عربي","factEn":"English correction"}`,
+    {
+      systemPrompt: 'You create safe, non-diagnostic mental-health awareness content. Return only a valid JSON array with two objects and no markdown fences.',
+    }
+  );
+  const myths = extractJsonArray(rawText);
+  if (!myths?.length) throw new Error('INVALID_AWARENESS_MYTHS');
+
+  return myths
+    .filter((item) => item?.myth && item?.fact && item?.mythEn && item?.factEn)
+    .slice(0, 2)
+    .map((item, index) => ({
+      id: `ai-myth-${Date.now()}-${index}`,
+      myth: item.myth,
+      mythEn: item.mythEn,
+      fact: item.fact,
+      factEn: item.factEn,
+      isAiGenerated: true,
+    }));
+}
+
 /**
  * Generates new psychological mindful tips automatically using SovereignEG.
  * Used when the local stock of tips is depleted or on user demand.

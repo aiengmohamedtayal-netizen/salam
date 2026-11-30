@@ -39,6 +39,9 @@ export function AssessmentSummaryCard({
 
   // Helper to find label for initial structured questions
   const getInitialAnswerLabel = (questionId, value) => {
+    if (value === 'other') {
+      return initialAnswers[`${questionId}_custom`] || (language === 'en' ? 'Other' : 'أخرى');
+    }
     const q = STRUCTURED_QUESTIONS.find((item) => item.id === questionId);
     if (!q) return value;
     const opt = q.options.find((o) => o.value === value);
@@ -47,6 +50,9 @@ export function AssessmentSummaryCard({
 
   // Helper to find label for adaptive questions
   const getAdaptiveAnswerLabel = (question, value) => {
+    if (value === 'other') {
+      return followUpAnswers[`${question.id}_custom`] || (language === 'en' ? 'Other' : 'أخرى');
+    }
     if (!question || !question.options) return value;
     const opt = question.options.find((o) => o.value === value);
     return opt ? resolveQuestionText(opt.label, language) : value || '—';

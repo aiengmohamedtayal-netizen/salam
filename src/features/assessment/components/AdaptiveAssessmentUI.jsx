@@ -17,6 +17,12 @@ import { buildAdaptiveQuestionQueue, resolveQuestionText } from '../data/adaptiv
 import { fadeUp, safeMotion } from '@/lib/motion';
 import { useTranslation } from '@/context/LanguageContext';
 
+const OTHER_OPTION = {
+  id: 'other',
+  value: 'other',
+  label: { ar: 'أخرى (أضف إجابتك)', en: 'Other (add your answer)' },
+};
+
 /**
  * AdaptiveAssessmentUI — Multi-step intelligent question flow that adapts based on user's prior answers.
  * Strictly non-diagnostic and educational.
@@ -50,6 +56,9 @@ export function AdaptiveAssessmentUI({
   const currentQuestion = questions[currentIndex] || questions[0];
   const totalQuestions = questions.length;
   const currentAnswer = followUpAnswers[currentQuestion?.id];
+  const isOtherSelected = currentAnswer === OTHER_OPTION.value;
+  const customAnswerKey = `${currentQuestion?.id}_custom`;
+  const currentCustomAnswer = followUpAnswers[customAnswerKey] || '';
 
   const progressValue = Math.round(((currentIndex + (currentAnswer ? 1 : 0)) / totalQuestions) * 100);
 
@@ -58,6 +67,7 @@ export function AdaptiveAssessmentUI({
     setFollowUpAnswers((prev) => ({
       ...prev,
       [currentQuestion.id]: optionValue,
+      ...(optionValue === OTHER_OPTION.value ? {} : { [`${currentQuestion.id}_custom`]: '' }),
     }));
     if (validationError) {
       setValidationError('');
@@ -68,6 +78,15 @@ export function AdaptiveAssessmentUI({
   const handleNext = () => {
     if (!currentAnswer) {
       setValidationError(t('assessment.adaptive.validationError'));
+      return;
+    }
+
+    if (isOtherSelected && !currentCustomAnswer.trim()) {
+      setValidationError(
+        language === 'ar'
+          ? 'يرجى كتابة إجابتك المخصصة قبل المتابعة.'
+          : 'Please enter your custom answer before continuing.'
+      );
       return;
     }
 
@@ -187,7 +206,7 @@ export function AdaptiveAssessmentUI({
               aria-label={currentQuestionPrompt}
               className="space-y-2.5"
             >
-              {currentQuestion?.options.map((option) => {
+              {[...(currentQuestion?.options || []), OTHER_OPTION].map((option) => {
                 const isSelected = currentAnswer === option.value;
                 const optionLabel = resolveQuestionText(option.label, language);
 
@@ -243,6 +262,28 @@ export function AdaptiveAssessmentUI({
                 );
               })}
             </div>
+
+            {isOtherSelected && (
+              <label className="block space-y-1.5">
+                <span className="text-xs font-bold text-text-primary">
+                  {language === 'ar' ? 'اكتب إجابتك' : 'Write your answer'}
+                </span>
+                <input
+                  type="text"
+                  value={currentCustomAnswer}
+                  onChange={(e) => {
+                    setFollowUpAnswers((prev) => ({
+                      ...prev,
+                      [customAnswerKey]: e.target.value,
+                    }));
+                    if (validationError) setValidationError('');
+                  }}
+                  maxLength={240}
+                  placeholder={language === 'ar' ? 'اكتب إجابتك هنا' : 'Write your answer here'}
+                  className="w-full rounded-xl border border-surface-border bg-surface-card p-3 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-teal-500"
+                />
+              </label>
+            )}
 
             {/* Validation Error Message */}
             {validationError && (

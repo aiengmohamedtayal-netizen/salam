@@ -54,6 +54,7 @@ def initialize_database() -> None:
                 email TEXT NOT NULL UNIQUE COLLATE NOCASE,
                 password_hash TEXT NOT NULL,
                 google_sub TEXT UNIQUE,
+                avatar TEXT,
                 created_at TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS sessions (
@@ -98,6 +99,8 @@ def initialize_database() -> None:
         if "google_sub" not in user_columns:
             connection.execute("ALTER TABLE users ADD COLUMN google_sub TEXT")
             connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub_idx ON users(google_sub)")
+        if "avatar" not in user_columns:
+            connection.execute("ALTER TABLE users ADD COLUMN avatar TEXT")
         connection.execute("PRAGMA journal_mode = WAL")
 
 
@@ -126,12 +129,14 @@ def _public_user(row: sqlite3.Row) -> dict[str, Any]:
     keys = set(row.keys())
     password_hash = row["password_hash"] if "password_hash" in keys else None
     google_sub = row["google_sub"] if "google_sub" in keys else None
+    avatar = row["avatar"] if "avatar" in keys else None
     return {
         "id": row["id"],
         "name": row["name"],
         "email": row["email"],
         "google_linked": bool(google_sub),
         "password_enabled": bool(password_hash and password_hash != GOOGLE_PASSWORD_SENTINEL),
+        "avatar": avatar,
     }
 
 
@@ -158,7 +163,7 @@ def current_user(request: Request) -> dict[str, str]:
     token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
     with _connect() as connection:
         row = connection.execute(
-            "SELECT u.id, u.name, u.email, u.password_hash, u.google_sub, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?",
+            "SELECT u.id, u.name, u.email, u.password_hash, u.google_sub, u.avatar, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?",
             (token_hash,),
         ).fetchone()
         if row is None or datetime.fromisoformat(row["expires_at"]) <= _now():
@@ -174,7 +179,7 @@ def optional_user(request: Request) -> dict[str, str] | None:
     token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
     with _connect() as connection:
         row = connection.execute(
-            "SELECT u.id, u.name, u.email, u.password_hash, u.google_sub, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?",
+            "SELECT u.id, u.name, u.email, u.password_hash, u.google_sub, u.avatar, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?",
             (token_hash,),
         ).fetchone()
         if row is None or datetime.fromisoformat(row["expires_at"]) <= _now():
@@ -400,7 +405,7 @@ def register(payload: RegisterPayload, response: Response) -> dict[str, Any]:
                 "INSERT INTO users(id, name, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)",
                 (user_id, payload.name, payload.email, _password_hash(payload.password), now),
             )
-            user = connection.execute("SELECT id, name, email, password_hash, google_sub FROM users WHERE id = ?", (user_id,)).fetchone()
+            user = connection.execute("SELECT id, name, email, password_hash, google_sub, avatar FROM users WHERE id = ?", (user_id,)).fetchone()
     except sqlite3.IntegrityError as error:
         raise HTTPException(status_code=409, detail={"code": "ACCOUNT_EXISTS"}) from error
     csrf_token = _create_session(response, user_id)
@@ -435,15 +440,15 @@ def login_or_create_google_user(subject: str, email: str, name: str, response: R
                     "INSERT INTO users(id, name, email, password_hash, google_sub, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                     (user_id, name.strip() or normalized_email.split("@")[0], normalized_email, GOOGLE_PASSWORD_SENTINEL, subject, _now().isoformat()),
                 )
-        user = connection.execute("SELECT id, name, email, password_hash, google_sub FROM users WHERE id = ?", (user_id,)).fetchone()
+        user = connection.execute("SELECT id, name, email, password_hash, google_sub, avatar FROM users WHERE id = ?", (user_id,)).fetchone()
     csrf_token = _create_session(response, user_id)
     return {"user": _public_user(user), "csrf_token": csrf_token}
 
 
-def update_user_name(user_id: str, name: str) -> dict[str, Any]:
+def update_user_profile(user_id: str, name: str, avatar: str | None) -> dict[str, Any]:
     with _connect() as connection:
-        connection.execute("UPDATE users SET name = ? WHERE id = ?", (name.strip(), user_id))
-        row = connection.execute("SELECT id, name, email, password_hash, google_sub FROM users WHERE id = ?", (user_id,)).fetchone()
+        connection.execute("UPDATE users SET name = ?, avatar = ? WHERE id = ?", (name.strip(), avatar, user_id))
+        row = connection.execute("SELECT id, name, email, password_hash, google_sub, avatar FROM users WHERE id = ?", (user_id,)).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail={"code": "ACCOUNT_NOT_FOUND"})
     return _public_user(row)
