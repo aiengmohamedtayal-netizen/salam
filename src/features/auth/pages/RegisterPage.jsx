@@ -36,7 +36,6 @@ export function RegisterPage() {
   const [otpCode, setOtpCode] = useState('');
   const [otpError, setOtpError] = useState('');
   const [resendTimer, setResendTimer] = useState(0);
-  const [debugOtpCode, setDebugOtpCode] = useState(null);
 
   const isAr = language !== 'en';
 
@@ -98,9 +97,6 @@ export function RegisterPage() {
       setResendTimer(60);
       setOtpError('');
       setFormAlert(null);
-      if (res?.debug_code) {
-        setDebugOtpCode(res.debug_code);
-      }
     } catch (error) {
       const isNetworkError =
         error.code === 'API_UNAVAILABLE' ||
@@ -171,9 +167,6 @@ export function RegisterPage() {
       setResendTimer(60);
       setOtpCode('');
       setOtpError('');
-      if (res?.debug_code) {
-        setDebugOtpCode(res.debug_code);
-      }
       setFormAlert({
         type: 'success',
         title: isAr ? 'تم إرسال رمز جديد' : 'New code sent',
@@ -253,28 +246,6 @@ export function RegisterPage() {
                 <p className="mt-3 text-xs text-rose-600 dark:text-rose-400 font-medium">
                   {otpError}
                 </p>
-              )}
-              {debugOtpCode && (
-                <div className="mt-3 p-2.5 rounded-xl bg-primary-500/10 border border-primary-500/20 text-xs text-text-primary flex items-center justify-between gap-2 max-w-xs mx-auto animate-fade-in">
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-semibold text-primary-700 dark:text-primary-300">
-                      {isAr ? 'رمز الاختبار:' : 'Dev OTP:'}
-                    </span>
-                    <span className="font-mono font-bold tracking-widest px-1.5 py-0.5 rounded bg-surface-card border border-surface-border text-primary-600 dark:text-primary-400">
-                      {debugOtpCode}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOtpCode(debugOtpCode);
-                      handleVerifyOtp(debugOtpCode);
-                    }}
-                    className="px-2.5 py-1 text-xs font-bold rounded-lg bg-primary-600 hover:bg-primary-700 text-white transition-colors cursor-pointer"
-                  >
-                    {isAr ? 'تعبئة وتأكيد' : 'Fill & Confirm'}
-                  </button>
-                </div>
               )}
             </div>
 

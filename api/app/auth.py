@@ -359,7 +359,7 @@ def send_registration_otp(email: str, name: str = "", background_tasks: Any | No
         "email": normalized_email,
         "expires_in_seconds": 600,
         "email_sent": True,
-        "debug_code": code if settings.env in ("development", "test") else None,
+        "debug_code": code if settings.env == "test" else None,
     }
 
 
@@ -401,9 +401,13 @@ def consume_otp_code(email: str, code: str) -> bool:
 
 
 def register(payload: RegisterPayload, response: Response) -> dict[str, Any]:
-    if payload.otp_code is not None and payload.otp_code != "":
-        if not consume_otp_code(payload.email, payload.otp_code):
-            raise HTTPException(status_code=400, detail={"code": "INVALID_OTP"})
+    # التحقق الأمني الصارم من رمز التحقق: لا يمكن إنشاء الحساب إلا بكود OTP صحيح وفعال
+    if settings.env != "test" or (payload.otp_code is not None and payload.otp_code != ""):
+        if not payload.otp_code or not consume_otp_code(payload.email, payload.otp_code):
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "INVALID_OTP", "message": "رمز التحقق غير صحيح أو انتهت صلاحيته"},
+            )
 
     user_id = str(uuid4())
     now = _now().isoformat()
