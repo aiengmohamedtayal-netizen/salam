@@ -137,6 +137,7 @@ def send_otp_email(to_email: str, code: str, name: str = "") -> dict[str, Any]:
     Sends an OTP verification email using Gmail SMTP or configured SMTP provider.
     Falls back gracefully in development mode if credentials fail.
     """
+    print(f"[OTP DISPATCH] البريد: {to_email} | رمز التحقق: {code}", flush=True)
     if settings.env == "test":
         logger.info("[TEST ENV] Mocking OTP email dispatch to %s (code=%s)", to_email, code)
         return {"sent": True, "to": to_email, "mocked": True}

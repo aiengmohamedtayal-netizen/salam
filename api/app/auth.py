@@ -341,6 +341,14 @@ def send_registration_otp(email: str, name: str = "", background_tasks: Any | No
             (normalized_email, code_hash, expires_at, now.isoformat()),
         )
 
+    # طباعة كود التحقق بشكل بارز في نافذة الـ CMD ليتمكن المطور والمستخدم من أخذه مباشرة
+    print("\n" + "=" * 62, flush=True)
+    print("  🔑 [AMAL PLATFORM - OTP] رمز التحقق لتأكيد إنشاء الحساب", flush=True)
+    print(f"  📧 البريد الإلكتروني : {normalized_email}", flush=True)
+    print(f"  🔢 كود التحقق (OTP)  : >>>  {code}  <<<", flush=True)
+    print("  ⏳ مدة الصلاحية     : 10 دقائق", flush=True)
+    print("=" * 62 + "\n", flush=True)
+
     if background_tasks is not None:
         background_tasks.add_task(send_otp_email, normalized_email, code, name)
     else:
