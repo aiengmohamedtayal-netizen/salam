@@ -135,20 +135,14 @@ def generate_otp_html(code: str, name: str = "") -> str:
 def send_otp_email(to_email: str, code: str, name: str = "") -> dict[str, Any]:
     """
     Sends an OTP verification email using Gmail SMTP or configured SMTP provider.
-    Falls back gracefully in development mode if credentials fail.
+    Falls back gracefully if credentials are missing or delivery fails.
     """
-    print(f"[OTP DISPATCH] البريد: {to_email} | رمز التحقق: {code}", flush=True)
     if settings.env == "test":
-        logger.info("[TEST ENV] Mocking OTP email dispatch to %s (code=%s)", to_email, code)
-        return {"sent": True, "to": to_email, "mocked": True}
+        logger.info("[TEST ENV] Mocking OTP email dispatch")
+        return {"sent": True, "mocked": True}
     if not settings.smtp_user or not settings.smtp_password:
-        logger.warning(
-            "SMTP credentials not fully configured (user=%s). Generated OTP for %s: %s",
-            settings.smtp_user,
-            to_email,
-            code,
-        )
-        return {"sent": False, "reason": "SMTP_NOT_CONFIGURED", "code": code}
+        logger.warning("SMTP credentials are not configured; OTP email was not dispatched")
+        return {"sent": False, "reason": "SMTP_NOT_CONFIGURED"}
 
     subject = f"رمز التحقق الخاص بك في منصة أمل: {code}"
     from_header = f"{settings.smtp_from_name} <{settings.smtp_user}>"
@@ -193,11 +187,12 @@ def send_otp_email(to_email: str, code: str, name: str = "") -> dict[str, Any]:
                     server.login(settings.smtp_user, settings.smtp_password)
                     server.sendmail(settings.smtp_user, [to_email], msg.as_string())
 
-            logger.info("Successfully sent OTP email to %s via SMTP port %d", to_email, port)
-            return {"sent": True, "to": to_email}
+            logger.info("Successfully sent OTP email via SMTP port %d", port)
+            return {"sent": True}
         except Exception as e:
             last_error = e
-            logger.warning("Failed sending email via port %d: %s", variant["port"], e)
+            logger.warning("Failed sending OTP email via port %d (%s)", variant["port"], type(e).__name__)
 
-    logger.error("Could not dispatch OTP email to %s: %s. OTP Code: %s", to_email, last_error, code)
-    return {"sent": False, "reason": str(last_error), "code": code}
+    error_name = type(last_error).__name__ if last_error is not None else "UnknownError"
+    logger.error("Could not dispatch OTP email (%s)", error_name)
+    return {"sent": False, "reason": error_name}

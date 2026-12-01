@@ -20,10 +20,10 @@ class Settings(BaseSettings):
     frontend_url: str = "http://127.0.0.1:5173"
     smtp_host: str = "smtp.gmail.com"
     smtp_port: int = 587
-    smtp_user: str = "aiengmohamedtayal@gmail.com"
-    smtp_password: str = "ovrhxngtefryoymg"
+    smtp_user: str = ""
+    smtp_password: str = ""
     smtp_from_name: str = "منصة أمل | AMAL"
-    sovereign_api_key: str = "sk-bece18c5b0adc0134c7f29f622b06eb1"
+    sovereign_api_key: str = ""
     sovereign_base_url: str = "https://backend.sovereigneg.com/v1"
     sovereign_model: str = "SovereignEG/Qwen3.8-27B-FP8"
 

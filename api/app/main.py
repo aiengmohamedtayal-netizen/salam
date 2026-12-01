@@ -379,9 +379,15 @@ async def auth_google_callback(request: Request, code: str = "", state: str = ""
                 settings.google_client_id,
             )
         except Exception as verify_err:
+            if settings.env == "production":
+                logger.warning("verify_oauth2_token failed in production (%s)", verify_err)
+                return failed("GOOGLE_IDENTITY_INVALID")
             logger.warning("verify_oauth2_token failed (%s), inspecting direct token payload", verify_err)
             import jwt
-            identity = jwt.decode(token_data.get("id_token", ""), options={"verify_signature": False})
+            identity = jwt.decode(
+                token_data.get("id_token", ""),
+                options={"verify_signature": False, "verify_exp": True},
+            )
             aud = identity.get("aud")
             iss = identity.get("iss")
             if aud != settings.google_client_id or iss not in ("accounts.google.com", "https://accounts.google.com"):
@@ -539,12 +545,97 @@ async def analyze_multimodal(request: Request, payload: MultimodalRequest, user:
     return error_response(503, "MODEL_UNAVAILABLE", "No reviewed multimodal inference model is configured.", request.state.request_id)
 
 
+async def _request_sovereign_completion(
+    messages: list[dict[str, str]],
+    request_id: str,
+    *,
+    timeout: float = 45.0,
+    temperature: float | None = None,
+) -> tuple[str | None, JSONResponse | None]:
+    """Send a chat completion request to the configured SovereignEG provider."""
+    if not settings.sovereign_api_key:
+        return None, error_response(
+            503,
+            "ASSISTANT_UNAVAILABLE",
+            "No privacy-reviewed assistant provider is configured.",
+            request_id,
+        )
+
+    headers = {
+        "Authorization": f"Bearer {settings.sovereign_api_key}",
+        "Content-Type": "application/json",
+    }
+    body: dict[str, object] = {
+        "model": settings.sovereign_model,
+        "messages": messages,
+    }
+    if temperature is not None:
+        body["temperature"] = temperature
+
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            response = await client.post(
+                f"{settings.sovereign_base_url.rstrip('/')}/chat/completions",
+                headers=headers,
+                json=body,
+            )
+
+        if response.status_code != 200:
+            logger.error("SovereignEG API error: status=%s", response.status_code)
+            return None, error_response(502, "UPSTREAM_ERROR", "The AI service encountered an error.", request_id)
+
+        choices = response.json().get("choices", [])
+        if not choices:
+            return None, error_response(502, "UPSTREAM_EMPTY", "Empty response from AI provider.", request_id)
+
+        msg = choices[0].get("message", {})
+        return (msg.get("content") or msg.get("reasoning_content") or "").strip(), None
+    except Exception:
+        logger.exception("SovereignEG request failed request_id=%s", request_id)
+        return None, error_response(500, "GENERATION_FAILED", "Failed to communicate with AI provider.", request_id)
+
+
+def _extract_json_array(raw_text: str) -> list | None:
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text.strip())
+    try:
+        parsed = json.loads(cleaned)
+        if isinstance(parsed, list):
+            return parsed
+    except Exception:
+        pass
+    match = re.search(r"\[\s*\{[\s\S]*\}\s*\]", cleaned)
+    if match:
+        try:
+            parsed = json.loads(match.group(0))
+            if isinstance(parsed, list):
+                return parsed
+        except Exception:
+            pass
+    return None
+
+
+def _extract_json_object(raw_text: str) -> dict | None:
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text.strip())
+    try:
+        parsed = json.loads(cleaned)
+        if isinstance(parsed, dict):
+            return parsed
+    except Exception:
+        pass
+    match = re.search(r"\{[\s\S]*\}", cleaned)
+    if match:
+        try:
+            parsed = json.loads(match.group(0))
+            if isinstance(parsed, dict):
+                return parsed
+        except Exception:
+            pass
+    return None
+
+
 @app.post("/api/v1/assistant/messages")
 @limiter.limit(settings.rate_limit)
 async def assistant_message(request: Request, payload: AssistantRequest, user: dict | None = Depends(optional_user), _: None = Depends(optional_csrf)):
-    if not settings.sovereign_api_key:
-        return error_response(503, "ASSISTANT_UNAVAILABLE", "No privacy-reviewed assistant provider is configured.", request.state.request_id)
-
     system_prompt = (
         "أنت مساعد أمل (AMAL Assistant)، مساعد ذكي وداعم يقدم إجابات دقيقة ومفيدة ولطيفة باللغة التي يخاطبك بها المستخدم (العربية أو الإنجليزية). "
         "في سياق المنصة، تقدم الدعم والتوعية وتوضح أنك أداة توعية ولست بديلاً عن الطبيب النفسي أو الاستشارة الطبية المتخصصة. "
@@ -563,38 +654,10 @@ async def assistant_message(request: Request, payload: AssistantRequest, user: d
         messages.append({"role": turn.role, "content": turn.text})
     messages.append({"role": "user", "content": payload.message})
 
-    try:
-        headers = {
-            "Authorization": f"Bearer {settings.sovereign_api_key}",
-            "Content-Type": "application/json",
-        }
-        body = {
-            "model": settings.sovereign_model,
-            "messages": messages,
-        }
-        async with httpx.AsyncClient(timeout=45.0) as client:
-            response = await client.post(
-                f"{settings.sovereign_base_url.rstrip('/')}/chat/completions",
-                headers=headers,
-                json=body,
-            )
-
-        if response.status_code != 200:
-            logger.error("SovereignEG API error: %s %s", response.status_code, response.text)
-            return error_response(502, "UPSTREAM_ERROR", "The assistant service encountered an error.", request.state.request_id)
-
-        data = response.json()
-        choices = data.get("choices", [])
-        if not choices:
-            return error_response(502, "UPSTREAM_EMPTY", "Empty response from assistant provider.", request.state.request_id)
-
-        msg = choices[0].get("message", {})
-        answer = (msg.get("content") or msg.get("reasoning_content") or "").strip()
-        return {"text": answer, "request_id": request.state.request_id}
-
-    except Exception as exc:
-        logger.exception("Assistant request failed: %s", exc)
-        return error_response(500, "ASSISTANT_FAILED", "Failed to communicate with assistant provider.", request.state.request_id)
+    answer, err = await _request_sovereign_completion(messages, request.state.request_id, timeout=45.0)
+    if err is not None:
+        return err
+    return {"text": answer, "request_id": request.state.request_id}
 
 
 @app.post("/api/v1/tips/generate")
@@ -605,9 +668,6 @@ async def generate_mindful_tips_endpoint(
     user: dict | None = Depends(optional_user),
     _: None = Depends(optional_csrf),
 ):
-    if not settings.sovereign_api_key:
-        return error_response(503, "ASSISTANT_UNAVAILABLE", "No reviewed AI provider is configured.", request.state.request_id)
-
     system_prompt = (
         "You are AMAL Mental Health AI expert. "
         "Respond ONLY with a valid JSON array of mindful tip objects matching the requested schema. "
@@ -635,83 +695,176 @@ async def generate_mindful_tips_endpoint(
 اختر theme من: ["teal", "purple", "rose", "amber", "emerald"]
 """
 
-    try:
-        headers = {
-            "Authorization": f"Bearer {settings.sovereign_api_key}",
-            "Content-Type": "application/json",
-        }
-        body = {
-            "model": settings.sovereign_model,
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-            "temperature": 0.75,
-        }
-        async with httpx.AsyncClient(timeout=75.0) as client:
-            response = await client.post(
-                f"{settings.sovereign_base_url.rstrip('/')}/chat/completions",
-                headers=headers,
-                json=body,
-            )
+    raw_text, err = await _request_sovereign_completion(
+        [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+        request.state.request_id,
+        timeout=75.0,
+        temperature=0.75,
+    )
+    if err is not None:
+        return err
 
-        if response.status_code != 200:
-            logger.error("SovereignEG API error: %s %s", response.status_code, response.text)
-            return error_response(502, "UPSTREAM_ERROR", "The AI service encountered an error.", request.state.request_id)
+    parsed_tips = _extract_json_array(raw_text or "")
+    if parsed_tips is None:
+        logger.warning("Could not parse tips JSON request_id=%s", request.state.request_id)
+        return error_response(502, "PARSE_ERROR", "Failed to parse generated tips.", request.state.request_id)
 
-        data = response.json()
-        choices = data.get("choices", [])
-        if not choices:
-            return error_response(502, "UPSTREAM_EMPTY", "Empty response from AI provider.", request.state.request_id)
+    sanitized = []
+    allowed_icons = {"wind", "heart", "sparkles", "shield", "sprout", "sun", "edit", "care"}
+    allowed_themes = {"teal", "purple", "rose", "amber", "emerald"}
+    now_ts = int(time.time() * 1000)
 
-        msg = choices[0].get("message", {})
-        raw_text = (msg.get("content") or msg.get("reasoning_content") or "").strip()
+    for idx, item in enumerate(parsed_tips):
+        if not isinstance(item, dict):
+            continue
+        icon = item.get("iconName")
+        theme = item.get("theme")
+        sanitized.append({
+            "id": f"ai-tip-{now_ts}-{idx}-{secrets.token_hex(3)}",
+            "category": item.get("category", "وعي نفسي"),
+            "categoryEn": item.get("categoryEn", "Mindful Insight"),
+            "title": item.get("title", "لحظة وعي"),
+            "titleEn": item.get("titleEn", "Mindful Moment"),
+            "quote": item.get("quote", "تنفس بعمق وامنح نفسك مساحة للأمان."),
+            "quoteEn": item.get("quoteEn", "Breathe deeply and find peace."),
+            "body": item.get("body", "كل لحظة هي فرصة جديدة للبدء بلطف وهدوء."),
+            "bodyEn": item.get("bodyEn", "Every moment is a gentle chance to begin anew."),
+            "exercise": item.get("exercise", "خذ 3 أنفاس عميقة وركز على إحساس جسدك."),
+            "exerciseEn": item.get("exerciseEn", "Take three deep breaths."),
+            "iconName": icon if icon in allowed_icons else "sparkles",
+            "theme": theme if theme in allowed_themes else "purple",
+            "isAiGenerated": True,
+        })
 
-        parsed_tips = None
-        try:
-            parsed_tips = json.loads(raw_text)
-        except Exception:
-            match = re.search(r"\[\s*\{[\s\S]*\}\s*\]", raw_text)
-            if match:
-                try:
-                    parsed_tips = json.loads(match.group(0))
-                except Exception:
-                    pass
+    return {"tips": sanitized, "request_id": request.state.request_id}
 
-        if not isinstance(parsed_tips, list):
-            logger.warning("Could not parse tips JSON: %s", raw_text[:200])
-            return error_response(502, "PARSE_ERROR", "Failed to parse generated tips.", request.state.request_id)
 
-        sanitized = []
-        allowed_icons = {"wind", "heart", "sparkles", "shield", "sprout", "sun", "edit", "care"}
-        allowed_themes = {"teal", "purple", "rose", "amber", "emerald"}
-        now_ts = int(time.time() * 1000)
+@app.post("/api/v1/awareness/articles/generate")
+@limiter.limit(settings.rate_limit)
+async def generate_awareness_article_endpoint(
+    request: Request,
+    user: dict | None = Depends(optional_user),
+    _: None = Depends(optional_csrf),
+):
+    system_prompt = (
+        "You create evidence-informed mental-health awareness content. "
+        "Return only valid JSON, with no markdown fences or medical diagnosis."
+    )
+    user_prompt = (
+        "أنشئ مقال توعوي جديد لمنصة أمل عن الصحة النفسية، دون تشخيص أو ادعاءات علاجية. أرجع JSON صالحاً فقط بهذا الشكل:\n"
+        '{"title":"عنوان عربي","titleEn":"English title","category":"فئة عربية","categoryEn":"English category",'
+        '"readTime":"4 دقائق","readTimeEn":"4 min read","summary":"ملخص عربي","summaryEn":"English summary",'
+        '"content":"مقال عربي منظم وقصير","contentEn":"Structured concise English article"}'
+    )
+    raw_text, err = await _request_sovereign_completion(
+        [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+        request.state.request_id,
+        timeout=60.0,
+        temperature=0.7,
+    )
+    if err is not None:
+        return err
 
-        for idx, item in enumerate(parsed_tips):
-            if not isinstance(item, dict):
-                continue
-            icon = item.get("iconName")
-            theme = item.get("theme")
-            sanitized.append({
-                "id": f"ai-tip-{now_ts}-{idx}-{secrets.token_hex(3)}",
-                "category": item.get("category", "وعي نفسي"),
-                "categoryEn": item.get("categoryEn", "Mindful Insight"),
-                "title": item.get("title", "لحظة وعي"),
-                "titleEn": item.get("titleEn", "Mindful Moment"),
-                "quote": item.get("quote", "تنفس بعمق وامنح نفسك مساحة للأمان."),
-                "quoteEn": item.get("quoteEn", "Breathe deeply and find peace."),
-                "body": item.get("body", "كل لحظة هي فرصة جديدة للبدء بلطف وهدوء."),
-                "bodyEn": item.get("bodyEn", "Every moment is a gentle chance to begin anew."),
-                "exercise": item.get("exercise", "خذ 3 أنفاس عميقة وركز على إحساس جسدك."),
-                "exerciseEn": item.get("exerciseEn", "Take three deep breaths."),
-                "iconName": icon if icon in allowed_icons else "sparkles",
-                "theme": theme if theme in allowed_themes else "purple",
-                "isAiGenerated": True,
-            })
+    article = _extract_json_object(raw_text or "")
+    if (
+        not article
+        or not isinstance(article.get("title"), str)
+        or not isinstance(article.get("titleEn"), str)
+        or not isinstance(article.get("content"), str)
+        or not isinstance(article.get("contentEn"), str)
+        or not article["title"].strip()
+        or not article["titleEn"].strip()
+        or not article["content"].strip()
+        or not article["contentEn"].strip()
+    ):
+        logger.warning("Could not parse awareness article JSON request_id=%s", request.state.request_id)
+        return error_response(502, "PARSE_ERROR", "Failed to parse generated article.", request.state.request_id)
 
-        return {"tips": sanitized, "request_id": request.state.request_id}
+    now_ts = int(time.time() * 1000)
+    content_ar = article["content"].strip()
+    content_en = article["contentEn"].strip()
+    return {
+        "article": {
+            "id": f"ai-article-{now_ts}-{secrets.token_hex(3)}",
+            "title": article["title"].strip(),
+            "titleEn": article["titleEn"].strip(),
+            "category": str(article.get("category") or "وعي نفسي").strip(),
+            "categoryEn": str(article.get("categoryEn") or "Mental Health Awareness").strip(),
+            "readTime": str(article.get("readTime") or "4 دقائق").strip(),
+            "readTimeEn": str(article.get("readTimeEn") or "4 min read").strip(),
+            "summary": str(article.get("summary") or content_ar[:180]).strip(),
+            "summaryEn": str(article.get("summaryEn") or content_en[:180]).strip(),
+            "content": content_ar,
+            "contentEn": content_en,
+            "isAiGenerated": True,
+        },
+        "request_id": request.state.request_id,
+    }
 
-    except Exception as exc:
-        logger.exception("Tips generation request failed: %s", exc)
-        return error_response(500, "GENERATION_FAILED", "Failed to communicate with AI provider.", request.state.request_id)
+
+@app.post("/api/v1/awareness/myths/generate")
+@limiter.limit(settings.rate_limit)
+async def generate_awareness_myths_endpoint(
+    request: Request,
+    user: dict | None = Depends(optional_user),
+    _: None = Depends(optional_csrf),
+):
+    system_prompt = (
+        "You create safe, non-diagnostic mental-health awareness content. "
+        "Return only a valid JSON array with two objects and no markdown fences."
+    )
+    user_prompt = (
+        "أنشئ مفهومين شائعين غير دقيقين عن الصحة النفسية مع تصحيح توعوي مسؤول لكل منهما. "
+        "أرجع JSON array فقط، وكل عنصر بالشكل:\n"
+        '{"myth":"مفهوم عربي","mythEn":"English misconception","fact":"تصحيح عربي","factEn":"English correction"}'
+    )
+    raw_text, err = await _request_sovereign_completion(
+        [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+        request.state.request_id,
+        timeout=60.0,
+        temperature=0.7,
+    )
+    if err is not None:
+        return err
+
+    parsed_myths = _extract_json_array(raw_text or "")
+    if not parsed_myths:
+        logger.warning("Could not parse awareness myths JSON request_id=%s", request.state.request_id)
+        return error_response(502, "PARSE_ERROR", "Failed to parse generated myths.", request.state.request_id)
+
+    now_ts = int(time.time() * 1000)
+    sanitized = []
+    for idx, item in enumerate(parsed_myths):
+        if not isinstance(item, dict):
+            continue
+        myth = str(item.get("myth") or "").strip()
+        myth_en = str(item.get("mythEn") or "").strip()
+        fact = str(item.get("fact") or "").strip()
+        fact_en = str(item.get("factEn") or "").strip()
+        if not (myth and myth_en and fact and fact_en):
+            continue
+        sanitized.append({
+            "id": f"ai-myth-{now_ts}-{idx}-{secrets.token_hex(3)}",
+            "myth": myth,
+            "mythEn": myth_en,
+            "fact": fact,
+            "factEn": fact_en,
+            "isAiGenerated": True,
+        })
+        if len(sanitized) >= 2:
+            break
+
+    if not sanitized:
+        return error_response(502, "PARSE_ERROR", "Failed to parse generated myths.", request.state.request_id)
+
+    return {"myths": sanitized, "request_id": request.state.request_id}
 

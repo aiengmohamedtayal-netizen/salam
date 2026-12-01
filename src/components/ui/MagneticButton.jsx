@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useCallback } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 
@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils';
 export function MagneticButton({
   children,
   to,
-  href,
+  href: _href,
   onClick,
   variant = 'primary',
   size = 'lg',

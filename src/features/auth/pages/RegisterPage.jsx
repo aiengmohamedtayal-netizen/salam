@@ -92,7 +92,7 @@ export function RegisterPage() {
 
     setIsLoading(true);
     try {
-      const res = await sendOtp(email.trim(), name.trim());
+      await sendOtp(email.trim(), name.trim());
       setStep('otp');
       setResendTimer(60);
       setOtpError('');
@@ -163,7 +163,7 @@ export function RegisterPage() {
     if (resendTimer > 0 || isLoading) return;
     setIsLoading(true);
     try {
-      const res = await sendOtp(email.trim(), name.trim());
+      await sendOtp(email.trim(), name.trim());
       setResendTimer(60);
       setOtpCode('');
       setOtpError('');
@@ -174,7 +174,7 @@ export function RegisterPage() {
           ? `تم إرسال رمز تحقق جديد إلى بريدك الإلكتروني: ${email}`
           : `A new verification code was sent to ${email}`,
       });
-    } catch (error) {
+    } catch {
       setOtpError(isAr ? 'تعذر إرسال الرمز، حاول مرة أخرى' : 'Failed to resend code, please try again');
     } finally {
       setIsLoading(false);

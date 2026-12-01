@@ -620,6 +620,38 @@
           }
         }
       }
+    },
+    "/api/v1/awareness/articles/generate": {
+      "post": {
+        "summary": "Generate Awareness Article Endpoint",
+        "operationId": "generate_awareness_article_endpoint_api_v1_awareness_articles_generate_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/awareness/myths/generate": {
+      "post": {
+        "summary": "Generate Awareness Myths Endpoint",
+        "operationId": "generate_awareness_myths_endpoint_api_v1_awareness_myths_generate_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -836,6 +868,18 @@
             "maxLength": 100,
             "minLength": 1,
             "title": "Name"
+          },
+          "avatar": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar"
           }
         },
         "additionalProperties": false,

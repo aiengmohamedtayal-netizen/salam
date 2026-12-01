@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useMemo } from 'react';
-import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Home,
   Brain,
@@ -11,8 +11,6 @@ import {
   ChevronLeft,
   ChevronRight,
   BookOpen,
-  Shield,
-  HelpCircle,
 } from 'lucide-react';
 import { BrandMark } from '@/components/ui/BrandMark';
 import { useTranslation } from '@/context/LanguageContext';
@@ -68,7 +66,7 @@ export function SidebarCollapse({
   defaultOpen = true,
   isOpen: controlledOpen,
   onToggle: controlledOnToggle,
-  autoPlay = false,
+  autoPlay: _autoPlay = false,
   className = '',
 }) {
   const { t, language, direction } = useTranslation();
@@ -122,7 +120,11 @@ export function SidebarCollapse({
   const clockRef = useRef(0);
   const userUntilRef = useRef(0);
   const openStateRef = useRef(isOpen);
-  openStateRef.current = isOpen;
+  const initialActiveIndexRef = useRef(activeIndex);
+
+  useEffect(() => {
+    openStateRef.current = isOpen;
+  }, [isOpen]);
 
   // Add scheduled callback in simulation time
   const scheduleAfter = (sec, fn) => {
@@ -171,10 +173,6 @@ export function SidebarCollapse({
     let animId;
     let lastTime = performance.now();
 
-    const reduceMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
     const frameLoop = (now) => {
       const dt = Math.min((now - lastTime) / 1000, 1 / 30);
       lastTime = now;
@@ -205,8 +203,6 @@ export function SidebarCollapse({
       if (sideRef.current) {
         sideRef.current.style.width = `${W.x.toFixed(2)}px`;
       }
-
-      const rClamped = clamp(R.x, 0, 1);
 
       if (toggleBtnRef.current) {
         // Toggle button sits aligned 4px from the end edge
@@ -264,7 +260,7 @@ export function SidebarCollapse({
 
   // Initial highlight position setup
   useEffect(() => {
-    const el = itemButtonRefs.current[activeIndex];
+    const el = itemButtonRefs.current[initialActiveIndexRef.current];
     if (el) {
       springsRef.current.Y.x = el.offsetTop;
       springsRef.current.Y.t = el.offsetTop;

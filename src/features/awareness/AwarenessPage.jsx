@@ -8,9 +8,9 @@ import { Accordion } from '@/components/ui/Accordion';
 import { Icon3D } from '@/components/ui/Icon3D';
 import { Alert } from '@/components/ui/Alert';
 import {
-  generateAwarenessArticleWithSovereign,
-  generateCulturalMythsWithSovereign,
-} from '@/services/sovereignClient';
+  generateAwarenessArticle,
+  generateCulturalMyths,
+} from '@/services/amalApi';
 import {
   AWARENESS_ARTICLES,
   CULTURAL_MYTHS_FACTS,
@@ -34,7 +34,7 @@ export function AwarenessPage() {
     setGenerationTarget('article');
     setGenerationError('');
     try {
-      const article = await generateAwarenessArticleWithSovereign();
+      const article = await generateAwarenessArticle();
       setGeneratedArticles((current) => [article, ...current]);
     } catch {
       setGenerationError(isEn ? 'Unable to generate an article right now. Please try again.' : 'تعذّر توليد المقال الآن. يرجى المحاولة مرة أخرى.');
@@ -47,7 +47,7 @@ export function AwarenessPage() {
     setGenerationTarget('myths');
     setGenerationError('');
     try {
-      const newMyths = await generateCulturalMythsWithSovereign();
+      const newMyths = await generateCulturalMyths();
       setGeneratedMyths((current) => [...newMyths, ...current]);
     } catch {
       setGenerationError(isEn ? 'Unable to generate concepts right now. Please try again.' : 'تعذّر توليد المفاهيم الآن. يرجى المحاولة مرة أخرى.');

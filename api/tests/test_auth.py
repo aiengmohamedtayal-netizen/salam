@@ -171,3 +171,29 @@ def test_otp_dispatch_and_verification_flow(client):
     dup_res = client.post("/api/v1/auth/send-otp", json={"email": "otpuser@example.com", "name": "OTP User"})
     assert dup_res.status_code == 409
     assert dup_res.json()["detail"]["code"] == "ACCOUNT_EXISTS"
+
+
+def test_otp_dispatch_does_not_log_otp_or_email(client, monkeypatch, capsys, caplog):
+    import logging
+    from app.email_service import send_otp_email
+
+    target_email = "private-otp-user@example.com"
+    secret_otp = "654321"
+
+    with caplog.at_level(logging.DEBUG):
+        send_res = client.post("/api/v1/auth/send-otp", json={"email": target_email, "name": "Private User"})
+        assert send_res.status_code == 200
+        debug_code = send_res.json()["debug_code"]
+
+        monkeypatch.setattr("app.email_service.settings.env", "development")
+        monkeypatch.setattr("app.email_service.settings.smtp_user", "")
+        monkeypatch.setattr("app.email_service.settings.smtp_password", "")
+        res = send_otp_email(target_email, secret_otp, "Private User")
+        assert res["sent"] is False
+        assert "code" not in res
+
+    captured = capsys.readouterr()
+    combined = captured.out + captured.err + caplog.text
+    assert debug_code not in combined
+    assert secret_otp not in combined
+    assert target_email not in combined

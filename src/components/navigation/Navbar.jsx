@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { NavLink, Link, useLocation, useNavigate } from 'react-router-dom';
-import { Menu, ArrowLeft, Sun, Moon, Settings2 } from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Menu, Sun, Moon, Settings2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { BrandMark } from '@/components/ui/BrandMark';
 import { cn } from '@/lib/utils';

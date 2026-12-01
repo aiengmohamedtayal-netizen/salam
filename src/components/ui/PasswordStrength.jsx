@@ -248,12 +248,13 @@ export function PasswordStrength({
       stateRef.current.autoplayTimers.push(tid1, tid2, tid3);
     };
 
+    const state = stateRef.current;
     const initialTid = setTimeout(play, 800);
-    stateRef.current.autoplayTimers.push(initialTid);
+    state.autoplayTimers.push(initialTid);
 
     return () => {
       stopped = true;
-      stateRef.current.autoplayTimers.forEach(clearTimeout);
+      state.autoplayTimers.forEach(clearTimeout);
     };
   }, [autoplay]);
 

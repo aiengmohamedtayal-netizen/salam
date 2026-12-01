@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTheme } from '@/context/ThemeContext';
 import { useTranslation } from '@/context/LanguageContext';
 import { Sparkles } from 'lucide-react';
@@ -60,7 +60,7 @@ function playClickSound(toOn) {
 }
 
 export function PullCord({ className = '' }) {
-  const { theme, isDark, toggleTheme } = useTheme();
+  const { isDark, toggleTheme } = useTheme();
   const { language } = useTranslation();
   const isAr = language !== 'en';
 
@@ -131,10 +131,8 @@ export function PullCord({ className = '' }) {
     let held = null;
     let ghost = false;
     let clock = 0;
-    let userUntil = clock + 5; // wait a bit before auto hints
     let side = 1;
     let W = container.clientWidth || 150;
-    let H = container.clientHeight || 280;
 
     const pts = [];
 
@@ -239,7 +237,6 @@ export function PullCord({ className = '' }) {
       };
       ghost = false;
       armed = true;
-      userUntil = clock + 8;
       try {
         grab.setPointerCapture(e.pointerId);
       } catch {}
@@ -253,7 +250,6 @@ export function PullCord({ className = '' }) {
       held.x = x + held.ox;
       held.y = y + held.oy;
       held.moved = Math.max(held.moved, Math.hypot(x - held.sx, y - held.sy));
-      userUntil = clock + 8;
       wake();
     };
 
@@ -270,13 +266,11 @@ export function PullCord({ className = '' }) {
     const onKeyDown = (e) => {
       if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
         e.preventDefault();
-        userUntil = clock + 8;
         pull();
       }
     };
 
     const onClick = () => {
-      userUntil = clock + 8;
       pull();
     };
 
@@ -485,7 +479,6 @@ export function PullCord({ className = '' }) {
         const cr = entry.contentRect;
         if (cr.width && cr.height) {
           W = cr.width;
-          H = cr.height;
           wake();
         }
       }

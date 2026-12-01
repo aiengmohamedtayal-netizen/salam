@@ -34,52 +34,60 @@
 ```
 salam-app/
 ├── index.html                   # غلاف HTML عربي مع خط Cairo و dir="rtl"
-├── vite.config.js               # تكوين Vite مع إضافة Tailwind v4 ومسارات @
+├── vite.config.js               # تكوين Vite مع Tailwind v4 ومسارات @ وبروكسي /api
+├── .oxlintrc.json               # قواعد الفحص الساكن (oxlint)
+├── .env.example                 # قالب البيئة الأمامية (بدون أي مفاتيح API)
 ├── DESIGN-SYSTEM.md             # وثيقة مرجعية لتوكنز التصميم والألوان والظلال
+├── SECURITY.md                  # ضوابط الأمان والخصوصية
+├── contracts/
+│   └── openapi.json             # عقد OpenAPI المتزامن مع FastAPI
+├── docs/
+│   └── backend-architecture.md  # مرجع معمارية الخادم الخلفي
+├── api/                         # خادم FastAPI + محرك salam_nlp + اختبارات pytest
+│   ├── app/                     # تطبيق API والمصادقة وإعدادات البيئة والبريد
+│   ├── salam_nlp/radar/         # خط معالجة التحقق من الادعاءات (Radar NLP)
+│   ├── tests/                   # اختبارات API والمصادقة والتحقق
+│   ├── Dockerfile               # حاوية إنتاجية للخادم الخلفي
+│   ├── pyproject.toml           # إعداد الحزمة والتبعيات المتطابقة مع requirements.txt
+│   └── requirements.txt         # تبعيات Python الكاملة للخادم والمحرك اللغوي
 └── src/
     ├── main.jsx                 # نقطة الدخول الرئيسية
-    ├── App.jsx                  # مغلّف التوجيه
+    ├── App.jsx                  # مغلّف التوجيه والسياقات
     ├── index.css                # توكنز التصميم وقواعد Cairo والاتجاه RTL
     ├── app/
     │   ├── layouts/
-    │   │   └── AppShell.jsx     # الهيكل العام (الشريط العلوي، الفوتر، روابط الوصول)
+    │   │   └── AppShell.jsx     # الهيكل العام (الشريط العلوي، الفوتر، المساعد، التنقل)
     │   └── router/
     │       └── index.jsx        # جدول المسارات وتقسيم الشفرة
     ├── components/
-    │   ├── ui/                  # العناصر الأساسية المشتركة
-    │   │   ├── Button.jsx       # أزرار بمتغيرات كاملة وحالات تحميل
-    │   │   ├── Card.jsx         # بطاقات الأسطح والحاويات
-    │   │   ├── Input.jsx        # حقول الإدخال مع التسميات والأخطاء
-    │   │   ├── Textarea.jsx     # مساحة النص المريحة مع عداد الحروف
-    │   │   ├── Badge.jsx        # شارات الحالات (مستقر، انتباه، مرتفع)
-    │   │   ├── Alert.jsx        # تنبيهات وإخلاء المسؤولية الطبي
-    │   │   ├── Dialog.jsx       # نوافذ منبثقة تفاعلية ومرنة
-    │   │   ├── Tabs.jsx         # تبويبات متجاوبة
-    │   │   ├── Accordion.jsx    # أقسام قابلة للتوسيع (XAI والأسئلة الشائعة)
-    │   │   ├── Progress.jsx     # مؤشرات التقدم الخطية والدائرية
-    │   │   └── Skeleton.jsx     # حالات الهيكل العظمي أثناء التحميل
-    │   ├── feedback/            # شاشات ردود الفعل
-    │   │   ├── EmptyState.jsx   # الحالة الفارغة
-    │   │   ├── ErrorState.jsx   # حالة الخطأ مع إعادة المحاولة
-    │   │   └── LoadingState.jsx # حالة التحميل الهادئة
-    │   ├── forms/
-    │   │   ├── FormField.jsx    # غلاف التسميات وإرشادات الحقول
-    │   │   └── FormActions.jsx  # أزرار الإرسال والإلغاء مع شريط الموبايل
-    │   └── navigation/
-    │       ├── Navbar.jsx       # شريط التنقل العلوي المتجاوب
-    │       ├── MobileMenu.jsx   # القائمة الجانبية للشاشات الصغيرة
-    │       └── Footer.jsx       # التذييل وإخلاء المسؤولية الرسمي
+    │   ├── ui/                  # العناصر التفاعلية الأساسية (Button, Card, Input, Dialog, Alert, ...)
+    │   ├── feedback/            # ErrorState.jsx, LoadingState.jsx
+    │   ├── forms/               # FormField.jsx, FormActions.jsx
+    │   ├── navigation/          # Navbar.jsx, MobileMenu.jsx, SidebarCollapse.jsx, Footer.jsx
+    │   └── three/               # SalamNeuralNetwork.jsx, WebGLFallback.jsx
+    ├── context/                 # AuthContext.jsx, LanguageContext.jsx, ThemeContext.jsx
     ├── features/                # صفحات وميزات التطبيق
     │   ├── home/                # الصفحة الرئيسية والتعريف بالمنظومة
-    │   ├── assessment/          # جلسة التقييم الأولي وعرض النتائج والتفسير
-    │   ├── about/               # كيف يعمل النظام وهندسة NLP و XAI
+    │   ├── assessment/          # جلسة التقييم الأولي وتحليل النصوص
+    │   ├── assistant/           # المساعد الذكي الجانبي (يتصل عبر الخادم الخلفي فقط)
+    │   ├── auth/                # تسجيل الدخول، إنشاء الحساب، والتحقق عبر OTP / Google
     │   ├── awareness/           # دليل التوعية النفسية والمفاهيم المغلوطة
+    │   ├── multimodal/          # صفحة التحليل متعدد الوسائط
+    │   ├── privacy/             # سياسة الخصوصية وسجل البيانات المرتبط بالحساب
+    │   ├── rumor-radar/         # رادار التحقق من الشائعات والادعاءات (Radar NLP)
+    │   ├── settings/            # إعدادات الحساب والملف الشخصي وكلمة المرور
     │   ├── support/             # دليل الاستشارة المتخصصة وحالات الطوارئ
-    │   └── privacy/             # سياسة الخصوصية وسجل البيانات المرتبط بالحساب
+    │   ├── voice/               # صفحة التسجيل والتحليل الصوتي
+    │   └── about/               # كيف يعمل النظام وهندسة NLP و XAI
     ├── services/
-    │   └── assessmentService.js # خدمة التحليل اللغوي ومراحل خط المعالجة
+    │   ├── amalApi.js           # عميل API الموحّد مع حماية CSRF وجلسات الكوكيز
+    │   └── assessmentService.js # خدمة خطوات التقييم اللغوي
     ├── data/
-    │   └── awarenessContent.js  # المحتوى التوعوي والمقالات والتمارين
+    │   ├── awarenessContent.js  # المحتوى التوعوي والمقالات والتمارين
+    │   └── mindfulTips.js       # النصائح والتمارين التفاعلية
+    ├── locales/
+    │   ├── ar.js                # النصوص العربية
+    │   └── en.js                # النصوص الإنجليزية
     └── lib/
         ├── utils.js             # دوال الدمج cn()
         └── motion.js            # إعدادات الحركات الهادئة و reduced-motion
@@ -94,7 +102,7 @@ salam-app/
   اضغط نقراً مزدوجاً على ملف **`start(first).bat`**.
   يقوم الملف تلقائياً بـ:
   1. التحقق من تثبيت Python و Node.js.
-  2. إنشاء ملفات الإعدادات والبيئة (`api/.env` و `.env.local`) من النماذج تلقائياً.
+  2. إنشاء ملفات الإعدادات والبيئة (`api/.env` و `.env.local`) من النماذج تلقائياً (أضف مفاتيح `AMAL_SOVEREIGN_API_KEY` و `AMAL_SMTP_USER` / `AMAL_SMTP_PASSWORD` في `api/.env` لتفعيل التوليد بالذكاء الاصطناعي وإرسال رموز OTP؛ لا تضع أي مفاتيح في `.env.local`).
   3. إنشاء بيئة بايثون افتراضية وتثبيت كافة متطلبات الباك إند (`pip install -r api/requirements.txt`).
   4. تثبيت مكتبات الفرونت إند (`npm install`).
   5. تشغيل سيرفري الباك إند (FastAPI) والفرونت إند (Vite) وفتح المتصفح تلقائياً على الموقع.
@@ -106,7 +114,7 @@ salam-app/
 
 ### التشغيل اليدوي عبر سطر الأوامر (CLI):
 
-#### 1. تثبيت الحزم:
+#### 1. تثبيت الحزم وإعداد البيئة:
 ```bash
 # تثبيت حزم الواجهة
 npm install
@@ -116,7 +124,10 @@ cd api
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
+copy .env.example .env
 ```
+
+> تتطلب مزايا المساعد الذكي وتوليد المقالات/النصائح ضبط `AMAL_SOVEREIGN_API_KEY` داخل `api/.env`، وإرسال رموز التحقق عبر البريد ضبط `AMAL_SMTP_USER` و `AMAL_SMTP_PASSWORD`.
 
 #### 2. تشغيل خوادم التطوير:
 ```bash
@@ -127,8 +138,15 @@ npm run dev
 uvicorn app.main:app --reload --port 8000
 ```
 
-### 3. بناء نسخة الإنتاج:
+### 3. الفحص وبناء نسخة الإنتاج:
 ```bash
+# فحص الواجهة بـ oxlint
+npm run lint
+
+# تشغيل اختبارات الخادم الخلفي (من مجلد api)
+python -m pytest
+
+# بناء نسخة الإنتاج
 npm run build
 ```
 

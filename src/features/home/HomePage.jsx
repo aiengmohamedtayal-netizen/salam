@@ -18,7 +18,6 @@ const SalamNeuralNetwork = lazy(() =>
     default: m.SalamNeuralNetwork,
   }))
 );
-import { WeightWave } from '@/components/ui/WeightWave';
 import { MagneticButton } from '@/components/ui/MagneticButton';
 import { SignaturePad } from '@/components/ui/SignaturePad';
 import { MarkerText, Mark } from '@/components/ui/MarkerText';

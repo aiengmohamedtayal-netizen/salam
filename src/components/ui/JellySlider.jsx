@@ -154,7 +154,7 @@ export function JellySlider({
     PS.t = dragging ? 1.16 : stateRef.current.hover ? 1.08 : 1;
   };
 
-  const lightScale = (val) => {
+  const lightScale = useCallback((val) => {
     if (val === stateRef.current.litValue) return;
     stateRef.current.litValue = val;
 
@@ -173,7 +173,7 @@ export function JellySlider({
         nums[i].classList.toggle('on', checkpoints[i] <= val && val > min);
       }
     }
-  };
+  }, [min, max]);
 
   // ResizeObserver to track rail width
   useEffect(() => {
@@ -264,7 +264,7 @@ export function JellySlider({
 
     animId = requestAnimationFrame(frameLoop);
     return () => cancelAnimationFrame(animId);
-  }, [toV, isRTL, unit]);
+  }, [toV, isRTL, unit, lightScale]);
 
   // Pointer event handlers
   const handlePointerDown = (e) => {

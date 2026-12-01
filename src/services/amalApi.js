@@ -1,8 +1,6 @@
-import { askSovereign, generateMindfulTipsWithSovereign } from './sovereignClient';
-
 /**
- * Compatibility boundary for existing features. All submitted content is sent
- * only to the configured AMAL API; this module never calls third-party AI APIs.
+ * Privacy boundary for AMAL frontend features. All submitted content and AI
+ * requests are sent strictly to the configured AMAL backend API.
  */
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 const DISCLAIMER = 'AMAL is an educational tool and does not provide a medical or psychological diagnosis.';
@@ -82,25 +80,30 @@ export async function analyzeMultimodalPost({ text = '', modality = 'multimodal'
 }
 
 export async function sendAssistantMessage({ message, history = [], lang = 'ar' }) {
-  try {
-    return await post('/api/v1/assistant/messages', { message, history, language: lang });
-  } catch (apiError) {
-    // If backend is unavailable or not running, fallback directly to SovereignEG client
-    console.warn('Backend assistant API unavailable, falling back to direct SovereignEG client:', apiError);
-    const text = await askSovereign(message, { history, lang });
-    return { text };
-  }
+  return post('/api/v1/assistant/messages', { message, history, language: lang });
 }
 
 export async function getGeneratedMindfulTips(count = 2) {
-  try {
-    const data = await post('/api/v1/tips/generate', { count });
-    if (data?.tips && Array.isArray(data.tips) && data.tips.length > 0) {
-      return data.tips;
-    }
-  } catch (apiError) {
-    console.warn('Backend tips generation unavailable, using direct SovereignEG client:', apiError);
+  const data = await post('/api/v1/tips/generate', { count });
+  if (!data?.tips || !Array.isArray(data.tips) || data.tips.length === 0) {
+    throw new Error('EMPTY_TIPS_RESPONSE');
   }
-  return generateMindfulTipsWithSovereign(count);
+  return data.tips;
+}
+
+export async function generateAwarenessArticle() {
+  const data = await post('/api/v1/awareness/articles/generate', {});
+  if (!data?.article) {
+    throw new Error('INVALID_AWARENESS_ARTICLE');
+  }
+  return data.article;
+}
+
+export async function generateCulturalMyths() {
+  const data = await post('/api/v1/awareness/myths/generate', {});
+  if (!data?.myths || !Array.isArray(data.myths) || data.myths.length === 0) {
+    throw new Error('INVALID_AWARENESS_MYTHS');
+  }
+  return data.myths;
 }
 

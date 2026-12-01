@@ -141,7 +141,7 @@ export function VoiceInput({
   onStop,
   onSend,
   onDiscard,
-  realAudioStream = null,
+  realAudioStream: _realAudioStream = null,
 }) {
   const { language } = useTranslation();
   const isAr = language !== 'en';

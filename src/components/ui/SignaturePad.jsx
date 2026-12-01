@@ -154,7 +154,9 @@ export function SignaturePad({
   });
 
   const latest = useRef({ onChange });
-  latest.current = { onChange };
+  useEffect(() => {
+    latest.current = { onChange };
+  }, [onChange]);
 
   const context = useCallback(() => {
     const ctx = canvasRef.current?.getContext('2d');
@@ -264,7 +266,7 @@ export function SignaturePad({
   }, []);
 
   const tick = useCallback(
-    (now) => {
+    function tickStep(now) {
       const s = sim.current;
       s.raf = 0;
       const elapsed = s.last ? Math.min((now - s.last) / 1000, 0.05) : STEP;
@@ -284,7 +286,7 @@ export function SignaturePad({
       const caughtUp =
         Math.hypot(s.targetX - s.x, s.targetY - s.y) < 0.3 && speed < 5;
       if (s.held || !caughtUp) {
-        s.raf = requestAnimationFrame(tick);
+        s.raf = requestAnimationFrame(tickStep);
         return;
       }
       s.last = 0;

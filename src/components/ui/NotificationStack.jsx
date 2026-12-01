@@ -1,8 +1,6 @@
 import {
-  CalendarDays,
   CheckCircle2,
   HeartPulse,
-  Mail,
   Mic,
   ShieldCheck,
   Sparkles,

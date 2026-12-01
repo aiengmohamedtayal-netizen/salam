@@ -2,7 +2,6 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { AlertCircle, ShieldAlert, Sparkles } from 'lucide-react';
 import { VoiceInput } from '@/components/ui/VoiceInput';
 import { VoiceWaveform } from './VoiceWaveform';
-import { VoiceRecorderControls } from './VoiceRecorderControls';
 import { AudioPreview } from './AudioPreview';
 import { useTranslation } from '@/context/LanguageContext';
 import { cn } from '@/lib/utils';
@@ -32,14 +31,13 @@ export function VoiceRecorder({
   const { t } = useTranslation();
 
   const [status, setStatus] = useState(audioUrl ? 'recorded' : 'idle');
-  const [secondsElapsed, setSecondsElapsed] = useState(0);
   const [errorMessage, setErrorMessage] = useState(null);
   const [limitNotice, setLimitNotice] = useState(false);
   const [analyser, setAnalyser] = useState(null);
   const [liveLevel, setLiveLevel] = useState(undefined);
+  const activeLevel = status === 'recording' ? liveLevel : undefined;
   useEffect(() => {
     if (!analyser || status !== 'recording') {
-      setLiveLevel(undefined);
       return;
     }
     let frameId;
@@ -171,7 +169,6 @@ export function VoiceRecorder({
         if (recordedDuration < MIN_DURATION_SECONDS) {
           setErrorMessage(t('voice.errors.tooShort'));
           setStatus('idle');
-          setSecondsElapsed(0);
           return;
         }
 
@@ -191,12 +188,10 @@ export function VoiceRecorder({
       recorder.start(250); // Collect slice every 250ms
       startTimeRef.current = Date.now();
       setStatus('recording');
-      setSecondsElapsed(0);
 
       // Start duration counter
       timerIntervalRef.current = setInterval(() => {
         const elapsed = Math.floor((Date.now() - startTimeRef.current) / 1000);
-        setSecondsElapsed(elapsed);
 
         // Auto stop at max limit
         if (elapsed >= MAX_DURATION_SECONDS) {
@@ -224,7 +219,6 @@ export function VoiceRecorder({
     }
     onChange(null, null, 0);
     setStatus('idle');
-    setSecondsElapsed(0);
     setErrorMessage(null);
     setLimitNotice(false);
   };
@@ -236,7 +230,6 @@ export function VoiceRecorder({
     }
     onChange(null, null, 0);
     setStatus('idle');
-    setSecondsElapsed(0);
     setErrorMessage(null);
     setLimitNotice(false);
   };
@@ -268,7 +261,7 @@ export function VoiceRecorder({
           {/* Animated AI Voice Component */}
           <VoiceInput
             demo={false}
-            level={liveLevel}
+            level={activeLevel}
             onListeningChange={(listening) => {
               if (listening && status !== 'recording') {
                 handleStartRecording();

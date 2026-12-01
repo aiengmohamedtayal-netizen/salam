@@ -29,7 +29,7 @@ export function PromptBox({
   ariaLabel,
   disabled = false,
 }) {
-  const { t, language } = useTranslation();
+  const { language } = useTranslation();
   const isAr = language !== 'en';
 
   const defaultPrompts = isAr
