@@ -1,0 +1,17 @@
+{
+  "classes": [
+    "calm",
+    "happy",
+    "anger_fear"
+  ],
+  "id2label": {
+    "0": "calm",
+    "1": "happy",
+    "2": "anger_fear"
+  },
+  "dataset_labels": {
+    "Neutral/Calm": "calm",
+    "Happy/Laugh": "happy",
+    "Angry/Fearful": "anger_fear"
+  }
+}

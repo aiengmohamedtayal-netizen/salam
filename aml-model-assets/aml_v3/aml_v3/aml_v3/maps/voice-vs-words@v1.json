@@ -1,0 +1,12 @@
+{
+  "dataset_id": "voice-vs-words",
+  "version": "v1",
+  "status": "active",
+  "source": "HF FatimahEmadEldin/arabic-emotion-voice-vs-words (synthetic TTS)",
+  "map": {
+    "happy": "happy",
+    "anger": "angry",
+    "sad": "sad"
+  },
+  "notes": "voice_emotion only. text_emotion is never a speech label. Evaluation only."
+}

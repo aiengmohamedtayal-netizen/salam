@@ -6,12 +6,12 @@ import re
 import secrets
 import time
 from contextlib import asynccontextmanager
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urlencode
 from uuid import uuid4
 
 import httpx
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -23,6 +23,14 @@ from slowapi.util import get_remote_address
 
 
 from app.config import settings
+from app.response_enhancer import (
+    enhance_image_response,
+    enhance_multimodal_response,
+    enhance_radar_claim_response,
+    enhance_text_assessment_response,
+    enhance_voice_response,
+    synthesize_multimodal_outputs,
+)
 
 from app.auth import (  # noqa: E402
     AssessmentRecordPayload,
@@ -51,6 +59,8 @@ from app.auth import (  # noqa: E402
 from starlette.concurrency import run_in_threadpool
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("huggingface_hub").setLevel(logging.WARNING)
 logger = logging.getLogger("amal.api")
 limiter = Limiter(key_func=get_remote_address, storage_uri="memory://")
 
@@ -60,7 +70,7 @@ class AnalysisRequest(BaseModel):
 
     text: str = Field(min_length=1, max_length=10000)
     language: str = Field(default="ar", pattern="^(ar|en)$")
-    answers: dict[str, str] = Field(default_factory=dict, max_length=10)
+    answers: dict[str, str] = Field(default_factory=dict, max_length=25)
 
     @field_validator("text")
     @classmethod
@@ -96,6 +106,42 @@ class MultimodalRequest(BaseModel):
     text: str = Field(default="", max_length=2500)
     modality: str = Field(pattern="^(textOnly|imageOnly|multimodal|triModal|textVoice|imageVoice|voiceOnly)$")
     language: str = Field(default="ar", pattern="^(ar|en)$")
+    visual_features: list[list[float]] | None = Field(default=None, max_length=512)
+    acoustic_features: list[list[float]] | None = Field(default=None, max_length=512)
+
+
+class AnalysisFactor(BaseModel):
+    id: str
+    nameAr: str
+    nameEn: str
+    descriptionAr: str
+    descriptionEn: str
+    impact: str
+    impactLevel: Literal["low", "medium", "high"]
+    percentageWeight: int
+
+
+class RecommendationItem(BaseModel):
+    titleAr: str
+    titleEn: str
+    textAr: str
+    textEn: str
+
+
+class AnalysisGuidance(BaseModel):
+    summary: str
+    summaryAr: str | None = None
+    summaryEn: str | None = None
+    recommendations: list[RecommendationItem] = Field(default_factory=list)
+
+
+class ModelInfo(BaseModel):
+    name: str
+    device: str
+    matched_tokens: int | None = None
+    trimodal_loaded: bool = False
+    trimodal_text_head_prob: float | None = None
+    trimodal_fusion_prob: float | None = None
 
 
 class AnalysisResponse(BaseModel):
@@ -103,6 +149,101 @@ class AnalysisResponse(BaseModel):
     request_id: str
     status: Literal["ok", "abstained", "out_of_scope", "insufficient_input"]
     disclaimer_key: str = "analysis.non_diagnostic"
+    indicator_level: Literal["minimal", "low", "moderate", "elevated"] | None = None
+    guided_level: Literal["low", "attention", "elevated", "out_of_scope", "insufficient", "abstained"] | None = None
+    confidence_score: float | None = None
+    distress_probability: float | None = None
+    influenced_spans: list[str] = Field(default_factory=list)
+    factors: list[AnalysisFactor] = Field(default_factory=list)
+    guidance: AnalysisGuidance | None = None
+    model_info: ModelInfo | None = None
+    ai_enhanced: bool = False
+
+
+class MultimodalSynthesizeRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    modality: str = Field(pattern="^(textOnly|imageOnly|multimodal|triModal|textVoice|imageVoice|voiceOnly)$")
+    language: str = Field(default="ar", pattern="^(ar|en)$")
+    text: str = Field(default="", max_length=2500)
+    text_result: dict[str, Any] | None = None
+    image_result: dict[str, Any] | None = None
+    voice_result: dict[str, Any] | None = None
+
+
+class MultimodalSynthesizeResponse(BaseModel):
+    schema_version: str = "1.0"
+    request_id: str
+    ai_enhanced: bool = False
+    summary: str
+    summaryAr: str
+    summaryEn: str
+    crossModalNoteAr: str | None = None
+    crossModalNoteEn: str | None = None
+    recommendations: list[RecommendationItem] = Field(default_factory=list)
+
+
+class VoiceInputInfo(BaseModel):
+    orig_sr: int
+    channels: int
+    duration_sec: float
+
+
+class VoiceQualityReport(BaseModel):
+    duration_sec: float
+    rms_db: float
+    peak: float
+    clip_ratio: float
+    dyn_range_db: float
+    silence_ratio: float
+    warnings: list[str] = Field(default_factory=list)
+
+
+class VoiceDisclaimer(BaseModel):
+    research_prototype: bool = True
+    label_source: str = "HuBERT pseudo-labels"
+    note: str
+    framing: str
+
+
+class VoiceModelInfo(BaseModel):
+    model_version: str
+    backbone: str
+    device: str
+    classes: list[str] = Field(default_factory=list)
+
+
+class VoiceAnalysisResponse(BaseModel):
+    schema_version: str = "1.0"
+    request_id: str
+    status: Literal["ok", "uncertain", "silent", "too_short", "out_of_scope", "abstained", "invalid"]
+    label: str | None = None
+    confidence: float | None = None
+    margin: float | None = None
+    probabilities: dict[str, float] | None = None
+    input_info: VoiceInputInfo | None = None
+    quality: VoiceQualityReport | None = None
+    features: dict[str, float | None] | None = None
+    speech_detection: dict[str, Any] | None = None
+    message: str = ""
+    disclaimer: VoiceDisclaimer
+    model_info: VoiceModelInfo
+    guidance: AnalysisGuidance | None = None
+    ai_enhanced: bool = False
+
+
+class ImageAnalysisResponse(BaseModel):
+    schema_version: str = "1.0"
+    request_id: str
+    status: Literal["ok", "no_signal"]
+    image_info: dict[str, Any]
+    facial_analysis: dict[str, Any]
+    ocr_analysis: dict[str, Any]
+    text_analysis: dict[str, Any] | None = None
+    disclaimer: dict[str, Any]
+    processing_ms: int
+    guidance: AnalysisGuidance | None = None
+    ai_enhanced: bool = False
 
 
 class ProfilePayload(BaseModel):
@@ -154,11 +295,24 @@ def error_response(status_code: int, code: str, message: str, request_id: str) -
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     initialize_database()
-    # Initialize Radar NLP engine in a thread so it doesn't block the event loop.
-    # If weights fail to load the service stays None and the endpoint returns 503.
+    # Initialize Radar & Assessment NLP engines in threads so startup doesn't block the event loop.
+    # If weights fail to load the services stay None and endpoints return 503.
     import asyncio
+    from salam_nlp.assessment.service import initialize_assessment_models
+    from salam_nlp.image.service import initialize_image_models
     from salam_nlp.radar.service import initialize_radar
-    await asyncio.get_event_loop().run_in_executor(None, initialize_radar)
+    from salam_nlp.voice.service import initialize_voice_model
+
+    loop = asyncio.get_running_loop()
+    # Initialize Torch/Transformers services sequentially off the event loop so
+    # Hugging Face `from_pretrained()` does not race on global `torch.set_default_dtype`.
+    for initializer in (
+        initialize_radar,
+        initialize_assessment_models,
+        initialize_voice_model,
+        initialize_image_models,
+    ):
+        await loop.run_in_executor(None, initializer)
     yield
 
 
@@ -218,13 +372,31 @@ async def health():
 
 @app.get("/ready")
 async def ready():
-    return JSONResponse(status_code=503, content={"status": "not_ready", "reason": "MODEL_ARTIFACT_UNAVAILABLE"})
+    from salam_nlp.assessment.service import get_assessment_service
+    from salam_nlp.image.service import get_image_service
+    from salam_nlp.voice.service import get_voice_service
+
+    service = get_assessment_service()
+    voice_service = get_voice_service()
+    image_service = get_image_service()
+    if service is None:
+        return JSONResponse(status_code=503, content={"status": "not_ready", "reason": "MODEL_ARTIFACT_UNAVAILABLE"})
+    return {
+        "status": "ready",
+        "models": {
+            "text_assessment": True,
+            "trimodal": service.has_trimodal,
+            "voice_emotion": voice_service is not None,
+            "image_analysis": image_service is not None,
+        },
+        "device": service.device_name,
+    }
 
 
 @app.post("/api/v1/auth/send-otp")
 @limiter.limit("10/minute")
-async def auth_send_otp(request: Request, payload: SendOtpPayload, background_tasks: BackgroundTasks):
-    return send_registration_otp(payload.email, payload.name, background_tasks)
+async def auth_send_otp(request: Request, payload: SendOtpPayload):
+    return await run_in_threadpool(send_registration_otp, payload.email, payload.name)
 
 
 @app.post("/api/v1/auth/verify-otp")
@@ -463,6 +635,8 @@ async def clear_assessment_history(user: dict = Depends(current_user), _: None =
 @app.post("/api/v1/analysis/text", response_model=AnalysisResponse)
 @limiter.limit(settings.rate_limit)
 async def analyze_text(request: Request, payload: AnalysisRequest, user: dict = Depends(current_user), _: None = Depends(require_csrf)):
+    from salam_nlp.assessment.service import get_assessment_service
+
     request_id = request.state.request_id
     if len(payload.text) > settings.max_text_length:
         return error_response(422, "TEXT_TOO_LONG", "Text exceeds the configured character limit.", request_id)
@@ -470,16 +644,52 @@ async def analyze_text(request: Request, payload: AnalysisRequest, user: dict = 
         save_assessment(user["id"], AssessmentRecordPayload(text=payload.text, answers=payload.answers, language=payload.language), "insufficient_input")
         return JSONResponse(
             status_code=200,
-            content=AnalysisResponse(request_id=request_id, status="insufficient_input").model_dump(),
+            content=AnalysisResponse(
+                request_id=request_id,
+                status="insufficient_input",
+                guided_level="insufficient",
+            ).model_dump(),
         )
-    save_assessment(user["id"], AssessmentRecordPayload(text=payload.text, answers=payload.answers, language=payload.language), "model_unavailable")
-    # Never infer an assessment from fabricated rules or an unverified model.
-    return error_response(
-        503,
-        "MODEL_UNAVAILABLE",
-        "Text analysis is temporarily unavailable because no reviewed model artifact is configured.",
-        request_id,
+
+    service = get_assessment_service()
+    if service is None:
+        save_assessment(user["id"], AssessmentRecordPayload(text=payload.text, answers=payload.answers, language=payload.language), "model_unavailable")
+        return error_response(
+            503,
+            "MODEL_UNAVAILABLE",
+            "Text analysis is temporarily unavailable because no reviewed model artifact is configured.",
+            request_id,
+        )
+
+    try:
+        result = await run_in_threadpool(service.analyze_text, payload.text, payload.language, payload.answers)
+    except Exception:
+        logger.error("assessment_inference_failed request_id=%s", request_id)
+        save_assessment(user["id"], AssessmentRecordPayload(text=payload.text, answers=payload.answers, language=payload.language), "inference_failed")
+        return error_response(503, "MODEL_INFERENCE_FAILED", "Text analysis could not be completed.", request_id)
+
+    save_assessment(user["id"], AssessmentRecordPayload(text=payload.text, answers=payload.answers, language=payload.language), result["status"])
+    result = await enhance_text_assessment_response(
+        result,
+        text=payload.text,
+        answers=payload.answers,
+        language=payload.language,
+        request_id=request_id,
     )
+    response_payload = AnalysisResponse(
+        request_id=request_id,
+        status=result["status"],
+        indicator_level=result["indicator_level"],
+        guided_level=result["guided_level"],
+        confidence_score=result["confidence_score"],
+        distress_probability=result["distress_probability"],
+        influenced_spans=result["influenced_spans"],
+        factors=result["factors"],
+        guidance=result["guidance"],
+        model_info=result["model_info"],
+        ai_enhanced=bool(result.get("ai_enhanced", False)),
+    )
+    return JSONResponse(status_code=200, content=response_payload.model_dump())
 
 
 @app.post("/api/v1/analysis/claims")
@@ -512,6 +722,9 @@ async def verify_claim(
                 "sources": [],
                 "disclaimer": "التقييم استرشادي مبني على رصد مؤشرات الشك ومضاهاة قاعدة الأدلة المتاحة ولا يُغني عن التوثيق المستقل.",
                 "disclaimerEn": "This assessment is indicative and does not replace independent verification.",
+                "verificationTips": [],
+                "verificationTipsEn": [],
+                "ai_enhanced": False,
                 "request_id": request_id,
             },
         )
@@ -535,6 +748,14 @@ async def verify_claim(
         logger.error("radar_claim_error request_id=%s", request_id)
         return error_response(503, "VERIFICATION_UNAVAILABLE", "Verification could not be completed.", request_id)
 
+    evidence_context = result.pop("_evidence_context", [])
+    result = await enhance_radar_claim_response(
+        result,
+        claim_text=text,
+        evidence_context=evidence_context,
+        language=payload.language,
+        request_id=request_id,
+    )
     result["request_id"] = request_id
     return JSONResponse(status_code=200, content=result)
 
@@ -542,7 +763,218 @@ async def verify_claim(
 @app.post("/api/v1/analysis/multimodal")
 @limiter.limit(settings.rate_limit)
 async def analyze_multimodal(request: Request, payload: MultimodalRequest, user: dict = Depends(current_user), _: None = Depends(require_csrf)):
-    return error_response(503, "MODEL_UNAVAILABLE", "No reviewed multimodal inference model is configured.", request.state.request_id)
+    from salam_nlp.assessment.service import get_assessment_service
+
+    request_id = request.state.request_id
+    service = get_assessment_service()
+    if service is None:
+        return error_response(503, "MODEL_UNAVAILABLE", "No reviewed multimodal inference model is configured.", request_id)
+
+    has_text = bool(payload.text.strip())
+    has_vis = payload.visual_features is not None and len(payload.visual_features) > 0
+    has_aco = payload.acoustic_features is not None and len(payload.acoustic_features) > 0
+
+    if not has_text and not has_vis and not has_aco:
+        return error_response(
+            422,
+            "RAW_MEDIA_PREPROCESSING_UNAVAILABLE",
+            "Raw image/audio preprocessing is not available because 49-d visual and 1024-d acoustic feature extractors are not bundled. Please provide text or pre-extracted feature sequences.",
+            request_id,
+        )
+
+    try:
+        result = await run_in_threadpool(
+            service.analyze_multimodal,
+            payload.text,
+            payload.modality,
+            payload.language,
+            payload.visual_features,
+            payload.acoustic_features,
+        )
+    except ValueError as exc:
+        return error_response(422, "INVALID_MODALITY_FEATURES", str(exc), request_id)
+    except Exception:
+        logger.error("multimodal_inference_failed request_id=%s", request_id)
+        return error_response(503, "MODEL_INFERENCE_FAILED", "Multimodal analysis could not be completed.", request_id)
+
+    result = await enhance_multimodal_response(
+        result,
+        text=payload.text,
+        language=payload.language,
+        request_id=request_id,
+    )
+    result["request_id"] = request_id
+    return JSONResponse(status_code=200, content=result)
+
+
+@app.post("/api/v1/analysis/multimodal/synthesize", response_model=MultimodalSynthesizeResponse)
+@limiter.limit(settings.rate_limit)
+async def synthesize_multimodal(
+    request: Request,
+    payload: MultimodalSynthesizeRequest,
+    user: dict = Depends(current_user),
+    _: None = Depends(require_csrf),
+):
+    request_id = request.state.request_id
+    if not payload.text.strip() and not payload.text_result and not payload.image_result and not payload.voice_result:
+        return error_response(422, "INVALID_REQUEST", "At least one modality result is required.", request_id)
+    synthesized = await synthesize_multimodal_outputs(
+        modality=payload.modality,
+        language=payload.language,
+        text=payload.text,
+        text_result=payload.text_result,
+        image_result=payload.image_result,
+        voice_result=payload.voice_result,
+        request_id=request_id,
+    )
+    return MultimodalSynthesizeResponse(request_id=request_id, **synthesized)
+
+
+@app.post("/api/v1/analysis/voice", response_model=VoiceAnalysisResponse)
+@limiter.limit(settings.rate_limit)
+async def analyze_voice(
+    request: Request,
+    audio: UploadFile = File(...),
+    user: dict = Depends(current_user),
+    _: None = Depends(require_csrf),
+):
+    from salam_nlp.voice.service import (
+        InvalidAudioError,
+        UnsupportedAudioFormatError,
+        get_voice_service,
+    )
+
+    request_id = request.state.request_id
+    service = get_voice_service()
+    if service is None:
+        await audio.close()
+        return error_response(
+            503,
+            "MODEL_UNAVAILABLE",
+            "Voice emotion analysis is temporarily unavailable because the model is not loaded.",
+            request_id,
+        )
+
+    max_bytes = settings.max_audio_bytes
+    chunks: list[bytes] = []
+    total_bytes = 0
+    chunk_size = 64 * 1024
+    try:
+        while True:
+            chunk = await audio.read(chunk_size)
+            if not chunk:
+                break
+            total_bytes += len(chunk)
+            if total_bytes > max_bytes:
+                return error_response(
+                    413,
+                    "AUDIO_TOO_LARGE",
+                    "Uploaded audio exceeds the maximum allowed size of 15 MB.",
+                    request_id,
+                )
+            chunks.append(chunk)
+    finally:
+        await audio.close()
+
+    audio_bytes = b"".join(chunks)
+    if not audio_bytes:
+        return error_response(422, "INVALID_AUDIO", "Uploaded audio file is empty.", request_id)
+
+    try:
+        result = await run_in_threadpool(service.analyze_audio_bytes, audio_bytes, audio.filename)
+    except UnsupportedAudioFormatError as exc:
+        return error_response(415, "UNSUPPORTED_AUDIO_FORMAT", str(exc), request_id)
+    except InvalidAudioError as exc:
+        return error_response(422, "INVALID_AUDIO", str(exc), request_id)
+    except Exception:
+        logger.error("voice_inference_failed request_id=%s", request_id)
+        return error_response(503, "MODEL_INFERENCE_FAILED", "Voice analysis could not be completed.", request_id)
+
+    accept_lang = (request.headers.get("accept-language") or "").lower()
+    voice_lang = "en" if accept_lang.startswith("en") else "ar"
+    result = await enhance_voice_response(
+        result,
+        language=voice_lang,
+        request_id=request_id,
+    )
+    response_payload = VoiceAnalysisResponse(request_id=request_id, **result)
+    return JSONResponse(status_code=200, content=response_payload.model_dump())
+
+
+@app.post("/api/v1/analysis/image", response_model=ImageAnalysisResponse)
+@limiter.limit(settings.rate_limit)
+async def analyze_image(
+    request: Request,
+    image: UploadFile = File(...),
+    language: Literal["ar", "en"] = Form("ar"),
+    user: dict = Depends(current_user),
+    _: None = Depends(require_csrf),
+):
+    from salam_nlp.image.service import (
+        InvalidImageError,
+        UnsupportedImageFormatError,
+        get_image_service,
+    )
+
+    request_id = request.state.request_id
+    service = get_image_service()
+    if service is None:
+        await image.close()
+        return error_response(
+            503,
+            "MODEL_UNAVAILABLE",
+            "Image analysis is temporarily unavailable because the vision models are not loaded.",
+            request_id,
+        )
+
+    max_bytes = settings.max_image_bytes
+    chunks: list[bytes] = []
+    total_bytes = 0
+    chunk_size = 64 * 1024
+    try:
+        while True:
+            chunk = await image.read(chunk_size)
+            if not chunk:
+                break
+            total_bytes += len(chunk)
+            if total_bytes > max_bytes:
+                return error_response(
+                    413,
+                    "IMAGE_TOO_LARGE",
+                    "Uploaded image exceeds the maximum allowed size of 10 MB.",
+                    request_id,
+                )
+            chunks.append(chunk)
+    finally:
+        await image.close()
+
+    image_bytes = b"".join(chunks)
+    if not image_bytes:
+        return error_response(422, "INVALID_IMAGE", "Uploaded image file is empty.", request_id)
+
+    try:
+        result = await run_in_threadpool(
+            service.analyze_image_bytes,
+            image_bytes,
+            image.filename,
+            image.content_type,
+            language,
+        )
+    except UnsupportedImageFormatError as exc:
+        return error_response(415, "UNSUPPORTED_IMAGE_FORMAT", str(exc), request_id)
+    except InvalidImageError as exc:
+        return error_response(422, "INVALID_IMAGE", str(exc), request_id)
+    except Exception:
+        logger.error("image_inference_failed request_id=%s", request_id)
+        return error_response(503, "MODEL_INFERENCE_FAILED", "Image analysis could not be completed.", request_id)
+
+    result = await enhance_image_response(
+        result,
+        language=language,
+        request_id=request_id,
+    )
+    response_payload = ImageAnalysisResponse(request_id=request_id, **result)
+    return JSONResponse(status_code=200, content=response_payload.model_dump())
 
 
 async def _request_sovereign_completion(
@@ -589,47 +1021,93 @@ async def _request_sovereign_completion(
             return None, error_response(502, "UPSTREAM_EMPTY", "Empty response from AI provider.", request_id)
 
         msg = choices[0].get("message", {})
-        return (msg.get("content") or msg.get("reasoning_content") or "").strip(), None
+        content = _strip_reasoning_tags(msg.get("content") or "")
+        if not content:
+            content = _strip_reasoning_tags(msg.get("reasoning_content") or "")
+        return content, None
     except Exception:
         logger.exception("SovereignEG request failed request_id=%s", request_id)
         return None, error_response(500, "GENERATION_FAILED", "Failed to communicate with AI provider.", request_id)
 
 
+def _strip_reasoning_tags(raw_text: str) -> str:
+    return re.sub(r"<think>[\s\S]*?</think>", "", raw_text, flags=re.IGNORECASE).strip()
+
+
+def _iter_json_candidates(raw_text: str):
+    cleaned = _strip_reasoning_tags(raw_text)
+    candidates = [cleaned]
+    for fence_match in re.finditer(r"```(?:json)?\s*([\s\S]*?)\s*```", cleaned, flags=re.IGNORECASE):
+        candidates.insert(0, fence_match.group(1).strip())
+
+    decoder = json.JSONDecoder()
+    for base_text in candidates:
+        if not base_text:
+            continue
+        repaired_text = re.sub(r",\s*([}\]])", r"\1", base_text)
+        variants = [base_text] if repaired_text == base_text else [base_text, repaired_text]
+        for text in variants:
+            try:
+                yield json.loads(text)
+            except Exception:
+                pass
+            for idx, ch in enumerate(text):
+                if ch not in "[{":
+                    continue
+                try:
+                    parsed, _ = decoder.raw_decode(text[idx:])
+                    yield parsed
+                except Exception:
+                    continue
+
+
+async def _request_parsed_sovereign(
+    messages: list[dict[str, str]],
+    request_id: str,
+    parser,
+    *,
+    timeout: float,
+    temperature: float,
+    parse_log_label: str,
+    parse_error_message: str,
+):
+    for attempt in range(2):
+        raw_text, err = await _request_sovereign_completion(
+            messages,
+            request_id,
+            timeout=timeout,
+            temperature=temperature,
+        )
+        if err is not None:
+            return None, err
+        parsed = parser(raw_text or "")
+        if parsed:
+            return parsed, None
+        logger.warning(
+            "Could not parse %s JSON attempt=%d len=%d request_id=%s",
+            parse_log_label,
+            attempt + 1,
+            len(raw_text or ""),
+            request_id,
+        )
+    return None, error_response(502, "PARSE_ERROR", parse_error_message, request_id)
+
+
 def _extract_json_array(raw_text: str) -> list | None:
-    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text.strip())
-    try:
-        parsed = json.loads(cleaned)
-        if isinstance(parsed, list):
+    for parsed in _iter_json_candidates(raw_text):
+        if isinstance(parsed, list) and (not parsed or any(isinstance(item, dict) for item in parsed)):
             return parsed
-    except Exception:
-        pass
-    match = re.search(r"\[\s*\{[\s\S]*\}\s*\]", cleaned)
-    if match:
-        try:
-            parsed = json.loads(match.group(0))
-            if isinstance(parsed, list):
-                return parsed
-        except Exception:
-            pass
+        if isinstance(parsed, dict):
+            for value in parsed.values():
+                if isinstance(value, list) and any(isinstance(item, dict) for item in value):
+                    return value
     return None
 
 
 def _extract_json_object(raw_text: str) -> dict | None:
-    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text.strip())
-    try:
-        parsed = json.loads(cleaned)
+    for parsed in _iter_json_candidates(raw_text):
         if isinstance(parsed, dict):
             return parsed
-    except Exception:
-        pass
-    match = re.search(r"\{[\s\S]*\}", cleaned)
-    if match:
-        try:
-            parsed = json.loads(match.group(0))
-            if isinstance(parsed, dict):
-                return parsed
-        except Exception:
-            pass
     return None
 
 
@@ -695,22 +1173,20 @@ async def generate_mindful_tips_endpoint(
 اختر theme من: ["teal", "purple", "rose", "amber", "emerald"]
 """
 
-    raw_text, err = await _request_sovereign_completion(
+    parsed_tips, err = await _request_parsed_sovereign(
         [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
         ],
         request.state.request_id,
+        _extract_json_array,
         timeout=75.0,
         temperature=0.75,
+        parse_log_label="tips",
+        parse_error_message="Failed to parse generated tips.",
     )
     if err is not None:
         return err
-
-    parsed_tips = _extract_json_array(raw_text or "")
-    if parsed_tips is None:
-        logger.warning("Could not parse tips JSON request_id=%s", request.state.request_id)
-        return error_response(502, "PARSE_ERROR", "Failed to parse generated tips.", request.state.request_id)
 
     sanitized = []
     allowed_icons = {"wind", "heart", "sparkles", "shield", "sprout", "sun", "edit", "care"}
@@ -742,6 +1218,23 @@ async def generate_mindful_tips_endpoint(
     return {"tips": sanitized, "request_id": request.state.request_id}
 
 
+def _parse_valid_awareness_article(raw_text: str) -> dict | None:
+    article = _extract_json_object(raw_text)
+    if (
+        not article
+        or not isinstance(article.get("title"), str)
+        or not isinstance(article.get("titleEn"), str)
+        or not isinstance(article.get("content"), str)
+        or not isinstance(article.get("contentEn"), str)
+        or not article["title"].strip()
+        or not article["titleEn"].strip()
+        or not article["content"].strip()
+        or not article["contentEn"].strip()
+    ):
+        return None
+    return article
+
+
 @app.post("/api/v1/awareness/articles/generate")
 @limiter.limit(settings.rate_limit)
 async def generate_awareness_article_endpoint(
@@ -759,32 +1252,20 @@ async def generate_awareness_article_endpoint(
         '"readTime":"4 دقائق","readTimeEn":"4 min read","summary":"ملخص عربي","summaryEn":"English summary",'
         '"content":"مقال عربي منظم وقصير","contentEn":"Structured concise English article"}'
     )
-    raw_text, err = await _request_sovereign_completion(
+    article, err = await _request_parsed_sovereign(
         [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
         ],
         request.state.request_id,
+        _parse_valid_awareness_article,
         timeout=60.0,
         temperature=0.7,
+        parse_log_label="awareness article",
+        parse_error_message="Failed to parse generated article.",
     )
     if err is not None:
         return err
-
-    article = _extract_json_object(raw_text or "")
-    if (
-        not article
-        or not isinstance(article.get("title"), str)
-        or not isinstance(article.get("titleEn"), str)
-        or not isinstance(article.get("content"), str)
-        or not isinstance(article.get("contentEn"), str)
-        or not article["title"].strip()
-        or not article["titleEn"].strip()
-        or not article["content"].strip()
-        or not article["contentEn"].strip()
-    ):
-        logger.warning("Could not parse awareness article JSON request_id=%s", request.state.request_id)
-        return error_response(502, "PARSE_ERROR", "Failed to parse generated article.", request.state.request_id)
 
     now_ts = int(time.time() * 1000)
     content_ar = article["content"].strip()
@@ -824,22 +1305,20 @@ async def generate_awareness_myths_endpoint(
         "أرجع JSON array فقط، وكل عنصر بالشكل:\n"
         '{"myth":"مفهوم عربي","mythEn":"English misconception","fact":"تصحيح عربي","factEn":"English correction"}'
     )
-    raw_text, err = await _request_sovereign_completion(
+    parsed_myths, err = await _request_parsed_sovereign(
         [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
         ],
         request.state.request_id,
+        _extract_json_array,
         timeout=60.0,
         temperature=0.7,
+        parse_log_label="awareness myths",
+        parse_error_message="Failed to parse generated myths.",
     )
     if err is not None:
         return err
-
-    parsed_myths = _extract_json_array(raw_text or "")
-    if not parsed_myths:
-        logger.warning("Could not parse awareness myths JSON request_id=%s", request.state.request_id)
-        return error_response(502, "PARSE_ERROR", "Failed to parse generated myths.", request.state.request_id)
 
     now_ts = int(time.time() * 1000)
     sanitized = []

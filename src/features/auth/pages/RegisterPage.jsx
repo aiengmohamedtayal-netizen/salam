@@ -82,6 +82,39 @@ export function RegisterPage() {
     return Object.keys(nextErrors).length === 0;
   };
 
+  const getSendOtpErrorMessage = (error) => {
+    if (error?.code === 'ACCOUNT_EXISTS') {
+      return t('auth.errors.accountExists');
+    }
+    if (error?.code === 'EMAIL_SERVICE_UNCONFIGURED') {
+      return isAr
+        ? 'خدمة إرسال البريد الإلكتروني غير مفعّلة على الخادم حالياً.'
+        : 'Email verification service is not configured on the server.';
+    }
+    if (error?.code === 'EMAIL_DELIVERY_FAILED') {
+      return isAr
+        ? 'تعذر إرسال رمز التحقق إلى هذا البريد الإلكتروني. يرجى التأكد من صحة البريد وإعادة المحاولة.'
+        : 'Could not deliver the verification code to this email. Please check the address and try again.';
+    }
+    if (error?.code === 'RATE_LIMITED' || error?.status === 429) {
+      return isAr
+        ? 'تم إرسال عدة طلبات متتالية. يرجى الانتظار دقيقة ثم المحاولة مجدداً.'
+        : 'Too many verification requests. Please wait a minute and try again.';
+    }
+
+    const isNetworkError =
+      error?.code === 'API_UNAVAILABLE' ||
+      error?.code === 'API_ERROR' ||
+      (error?.status && error.status >= 500);
+
+    if (isNetworkError) {
+      return isAr
+        ? 'تعذر الاتصال بالخادم. يرجى التأكد من تشغيل خادم الباك إند (Port 8000) وإعادة المحاولة.'
+        : 'Unable to connect to server. Please verify the backend API server is running on port 8000.';
+    }
+    return t('auth.errors.generalFailure');
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setFormAlert(null);
@@ -98,24 +131,10 @@ export function RegisterPage() {
       setOtpError('');
       setFormAlert(null);
     } catch (error) {
-      const isNetworkError =
-        error.code === 'API_UNAVAILABLE' ||
-        error.code === 'API_ERROR' ||
-        (error.status && error.status >= 500);
-
-      const message =
-        error.code === 'ACCOUNT_EXISTS'
-          ? t('auth.errors.accountExists')
-          : isNetworkError
-          ? (isAr
-              ? 'تعذر الاتصال بالخادم. يرجى التأكد من تشغيل خادم الباك إند (Port 8000) وإعادة المحاولة.'
-              : 'Unable to connect to server. Please verify the backend API server is running on port 8000.')
-          : t('auth.errors.generalFailure');
-
       setFormAlert({
         type: 'error',
         title: isAr ? 'تعذر إرسال رمز التحقق' : 'Verification Request Failed',
-        message,
+        message: getSendOtpErrorMessage(error),
       });
     } finally {
       setIsLoading(false);
@@ -162,6 +181,7 @@ export function RegisterPage() {
   const handleResendOtp = async () => {
     if (resendTimer > 0 || isLoading) return;
     setIsLoading(true);
+    setOtpError('');
     try {
       await sendOtp(email.trim(), name.trim());
       setResendTimer(60);
@@ -171,11 +191,17 @@ export function RegisterPage() {
         type: 'success',
         title: isAr ? 'تم إرسال رمز جديد' : 'New code sent',
         message: isAr
-          ? `تم إرسال رمز تحقق جديد إلى بريدك الإلكتروني: ${email}`
-          : `A new verification code was sent to ${email}`,
+          ? `تم إرسال رمز تحقق جديد إلى بريدك الإلكتروني: ${email} (قد يستغرق وصول البريد بضع ثوانٍ).`
+          : `A new verification code was sent to ${email} (it may take a few seconds to arrive).`,
       });
-    } catch {
-      setOtpError(isAr ? 'تعذر إرسال الرمز، حاول مرة أخرى' : 'Failed to resend code, please try again');
+    } catch (error) {
+      const message = getSendOtpErrorMessage(error);
+      setOtpError(message);
+      setFormAlert({
+        type: 'error',
+        title: isAr ? 'تعذر إعادة إرسال الرمز' : 'Resend Failed',
+        message,
+      });
     } finally {
       setIsLoading(false);
     }
@@ -229,6 +255,11 @@ export function RegisterPage() {
                 <br />
                 <span className="font-bold text-text-primary inline-block mt-0.5 dir-ltr">{email}</span>
               </p>
+              <p className="text-[11px] sm:text-xs text-text-muted max-w-xs mx-auto leading-relaxed">
+                {isAr
+                  ? 'قد يستغرق وصول البريد بضع ثوانٍ، ويُرجى التحقق أيضاً من مجلد الرسائل غير المرغوب فيها (Spam).'
+                  : 'The email may take a few seconds to arrive. Please also check your Spam folder.'}
+              </p>
             </div>
 
             {/* OTP Code Component with exact DesignBookmark physics */}
@@ -255,7 +286,7 @@ export function RegisterPage() {
                 <button
                   type="button"
                   onClick={handleResendOtp}
-                  disabled={resendTimer > 0}
+                  disabled={resendTimer > 0 || isLoading}
                   className="font-bold text-primary-700 hover:text-primary-800 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
                 >
                   {resendTimer > 0

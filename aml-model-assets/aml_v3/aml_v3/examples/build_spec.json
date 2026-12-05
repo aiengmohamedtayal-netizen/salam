@@ -1,0 +1,4 @@
+{"datasets": [
+  {"adapter": "ysed", "csv": "/path/to/ysed_metadata.csv"},
+  {"adapter": "vvw",  "csv": "/path/to/voice-vs-words_metadata.csv"}
+]}

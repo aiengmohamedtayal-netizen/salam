@@ -75,6 +75,7 @@ class RadarService:
             "sources": result.sources,
             "disclaimer": result.disclaimer,
             "disclaimerEn": result.disclaimer_en,
+            "_evidence_context": result.evidence_context or [],
         }
 
 
@@ -116,7 +117,7 @@ def initialize_radar() -> None:
         # Import heavy deps late so the module is importable even without torch
         import torch
         from sentence_transformers import SentenceTransformer
-        from transformers import pipeline as hf_pipeline
+        from transformers import AutoModelForSequenceClassification, AutoTokenizer, pipeline as hf_pipeline
 
         device = "cuda" if torch.cuda.is_available() else "cpu"
         logger.info("radar_service: using device=%s", device)
@@ -125,15 +126,29 @@ def initialize_radar() -> None:
         nli_name = config["nli_model"]
 
         logger.info("radar_service: loading retriever '%s'", retriever_name)
-        retriever = SentenceTransformer(retriever_name, device=device)
+        try:
+            retriever = SentenceTransformer(retriever_name, device=device, local_files_only=True)
+        except Exception:
+            retriever = SentenceTransformer(retriever_name, device=device)
 
         logger.info("radar_service: loading NLI model '%s'", nli_name)
-        nli_pipe = hf_pipeline(
-            "text-classification",
-            model=nli_name,
-            device=0 if device == "cuda" else -1,
-            top_k=None,   # return all labels with scores
-        )
+        try:
+            nli_tokenizer = AutoTokenizer.from_pretrained(nli_name, local_files_only=True)
+            nli_model = AutoModelForSequenceClassification.from_pretrained(nli_name, local_files_only=True)
+            nli_pipe = hf_pipeline(
+                "text-classification",
+                model=nli_model,
+                tokenizer=nli_tokenizer,
+                device=0 if device == "cuda" else -1,
+                top_k=None,
+            )
+        except Exception:
+            nli_pipe = hf_pipeline(
+                "text-classification",
+                model=nli_name,
+                device=0 if device == "cuda" else -1,
+                top_k=None,   # return all labels with scores
+            )
 
         from .verifier import ClaimVerifier
         verifier = ClaimVerifier(

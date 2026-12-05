@@ -209,17 +209,6 @@ export const AppIcon = forwardRef(function AppIcon(
       )}
       {...props}
     >
-      {/* Background duotone accent for Iconsax Two-Tone style */}
-      {style === 'two-tone' && (
-        <Glyph
-          className={cn(
-            'absolute inset-0 w-full h-full scale-110 blur-[1px] opacity-25',
-            palette.primary
-          )}
-          strokeWidth={3.5}
-          aria-hidden="true"
-        />
-      )}
       <Glyph
         className={cn('relative', sizeClass)}
         strokeWidth={style === 'bold' ? 2.5 : 1.85}

@@ -7,6 +7,8 @@ import {
   Lock,
   ArrowLeft,
   HelpCircle,
+  Sparkles,
+  CheckCircle2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -263,13 +265,37 @@ export function ClaimVerificationInput({ onAnalysisResult }) {
               </div>
 
               {/* Factors & Explanation */}
-              <div className="space-y-1 pt-1">
-                <span className="text-xs font-bold text-text-secondary block">
-                  {isEn ? 'Factors Influencing Assessment:' : 'العوامل التي أثرت في التقييم:'}
-                </span>
+              <div className="space-y-2 pt-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-text-secondary block">
+                    {isEn ? 'Factors Influencing Assessment:' : 'العوامل التي أثرت في التقييم:'}
+                  </span>
+                  {activeAnalysis.ai_enhanced && (
+                    <Badge variant="primary" size="sm" className="gap-1 text-[11px]">
+                      <Sparkles className="h-3 w-3" aria-hidden="true" />
+                      <span>{isEn ? 'AI-Enhanced Analysis' : 'تحليل مُحسَّن بالذكاء الاصطناعي'}</span>
+                    </Badge>
+                  )}
+                </div>
                 <p className="text-xs text-text-secondary leading-relaxed bg-surface-card p-3 rounded-xl border border-surface-border">
                   {isEn ? activeAnalysis.explanationEn : activeAnalysis.explanation}
                 </p>
+
+                {((isEn ? activeAnalysis.verificationTipsEn : activeAnalysis.verificationTips) || []).length > 0 && (
+                  <div className="p-3 rounded-xl bg-teal-50/50 dark:bg-teal-950/25 border border-teal-200/80 dark:border-teal-800/50 space-y-1.5">
+                    <span className="text-xs font-bold text-teal-900 dark:text-teal-200 block">
+                      {isEn ? 'Suggested Independent Verification Steps:' : 'خطوات مقترحة للتحقق المستقل:'}
+                    </span>
+                    <ul className="space-y-1 text-xs text-text-secondary">
+                      {(isEn ? activeAnalysis.verificationTipsEn : activeAnalysis.verificationTips).map((tip, tIdx) => (
+                        <li key={tIdx} className="flex items-start gap-1.5">
+                          <CheckCircle2 className="h-3.5 w-3.5 text-teal-600 shrink-0 mt-0.5" aria-hidden="true" />
+                          <span>{tip}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
 
               {/* Sources */}

@@ -1,0 +1,17 @@
+case,pseudo_label,status,pred,conf,dur_s,stress_exp,warnings
+calm_clip0,calm,ok,calm,0.9964,5.32,30.0,
+calm_clip1,calm,ok,calm,0.998,7.09,27.0,
+happy_clip0,happy,ok,happy,0.9974,5.14,11.0,
+happy_clip1,happy,ok,happy,0.9998,5.34,43.0,
+anger_fear_clip0,anger_fear,ok,anger_fear,0.9943,5.32,71.0,
+anger_fear_clip1,anger_fear,ok,anger_fear,0.9978,6.96,89.0,
+short_1.0s,calm,ok,calm,0.9925,1.0,9.0,very_short_clip_unreliable
+too_short_0.3s,calm,too_short,,,0.3,,too_short
+long_concat,calm,ok,calm,0.8587,38.94,31.0,
+noisy_snr10,calm,ok,calm,0.9966,5.36,12.0,
+quiet_x0.02,calm,silent,,,5.36,,"silent_or_near_silent,very_low_amplitude"
+loud_x6_clipped,calm,ok,calm,0.9973,5.36,17.0,clipping
+silence,,silent,,,3.0,,"silent_or_near_silent,very_low_amplitude"
+sample_rate_8000,,ok,calm,0.998,5.36,19.0,
+sample_rate_44100,,ok,calm,0.9977,5.36,20.0,
+corrupt_file,,invalid,,,,,could not read audio: NoBackendError

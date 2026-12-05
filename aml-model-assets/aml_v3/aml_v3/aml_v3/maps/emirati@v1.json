@@ -1,0 +1,15 @@
+{
+  "dataset_id": "emirati",
+  "version": "v1",
+  "status": "inactive",
+  "status_note": "Permission not granted.",
+  "map": {
+    "neutral": "neutral",
+    "happiness": "happy",
+    "sadness": "sad",
+    "anger": "angry",
+    "fear": "fearful",
+    "disgust": null
+  },
+  "notes": "From Manus mapping doc."
+}

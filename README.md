@@ -95,9 +95,45 @@ salam-app/
 
 ---
 
-## 🚀 التشغيل والتطوير
+## 🚀 التشغيل والتطوير (دليل الفريق الكامل)
 
-### التشغيل التلقائي بضغطة زر واحدة (Windows):
+### 1. المتطلبات الأساسية (Prerequisites)
+- **Node.js (LTS 20+)** مع `npm`
+- **Python 3.11 – 3.13** (على Windows فعّل خيار **Add Python to PATH** أثناء التثبيت)
+- **Git** + **Git LFS** (مطلوب لتحميل أوزان نموذج الصوت الكبيرة `model.pt` بحجم 337 MB)
+- **المعالج / كارت الشاشة (CPU / GPU):**
+  - يعمل المشروع بالكامل على **CPU** دون الحاجة لكارت شاشة.
+  - عند توفر **NVIDIA GPU (CUDA)** يتم استخدامه تلقائياً لنماذج النص والصورة (`AMAL_MODEL_DEVICE=auto`, `AMAL_IMAGE_DEVICE=auto`)، بينما يعمل نموذج الصوت افتراضياً على `cpu` بدقة `float32` (`AMAL_VOICE_DEVICE=cpu`) لضمان استقرار النتائج.
+
+### 2. استنساخ المشروع وتحميل الأوزان الكبيرة (Clone & Git LFS)
+```bash
+# ثبّت Git LFS مرة واحدة على جهازك قبل الاستنساخ
+git lfs install
+
+# استنسخ المستودع (سيقوم بتحميل model.pt تلقائياً)
+git clone https://github.com/aiengmohamedtayal-netizen/salam.git
+cd salam
+```
+> إذا قمت بالاستنساخ قبل تفعيل Git LFS، شغّل داخل مجلد المشروع: `git lfs pull`
+
+### 3. أماكن نماذج الذكاء الاصطناعي (AI Models Layout)
+| الخدمة / النموذج | المسار داخل المستودع | طريقة التوفير |
+| --- | --- | --- |
+| **تحليل النص العربي + Tri-Modal** (`arabic_text_cpu_bundle.joblib`, `salam_trimodal_colab.pt`) | `colab_outputs-20261202T132502Z-1-001/colab_outputs/` | مرفق مباشرة في المستودع |
+| **نموذج الصوت** (`whisper-small` emotion, `model.pt` ~337 MB) | `aml-model-assets/model_voice_export/model_voice_export/` + `aml-model-assets/voice_model_integration/voice_model_integration/` | عبر **Git LFS** في المستودع |
+| **رادار التحقق (Radar NLP)** (`multilingual-e5-small` + `mDeBERTa-v3-base-xnli`) | `api/salam_nlp/radar/artifacts/` + كاش Hugging Face | يُحمَّل تلقائياً من Hugging Face عند أول تشغيل |
+| **تحليل الصور (YuNet + ViT FER + EasyOCR ar/en)** | `api/.cache/image_models/` | يُحمَّل تلقائياً عند أول تشغيل للخادم |
+
+### 4. إعداد ملفات البيئة (`.env`)
+- **الواجهة الأمامية (`.env.local`):** انسخ `.env.example` إلى `.env.local` (لا تضع أي مفاتيح سرية هنا؛ البروكسي يتصل تلقائياً بـ `http://127.0.0.1:8000`).
+- **الخادم الخلفي والذكاء الاصطناعي (`api/.env`):** انسخ `api/.env.example` إلى `api/.env` ثم أضف المفاتيح التالية لتفعيل كافة الميزات:
+  - `AMAL_SOVEREIGN_API_KEY`: لتفعيل المساعد الذكي وتوليد المقالات والنصائح.
+  - `AMAL_SMTP_USER` و `AMAL_SMTP_PASSWORD`: لإرسال رموز التحقق (OTP) عبر البريد الإلكتروني.
+  - `AMAL_GOOGLE_CLIENT_ID` و `AMAL_GOOGLE_CLIENT_SECRET`: اختياري لتفعيل تسجيل الدخول عبر Google OAuth.
+
+---
+
+### 5. التشغيل التلقائي بضغطة زر واحدة (Windows):
 - **لأول مرة بعد تنزيل المشروع من GitHub:**
   اضغط نقراً مزدوجاً على ملف **`start(first).bat`**.
   يقوم الملف تلقائياً بـ:
@@ -112,14 +148,14 @@ salam-app/
 
 ---
 
-### التشغيل اليدوي عبر سطر الأوامر (CLI):
+### 6. التشغيل اليدوي عبر سطر الأوامر (CLI):
 
 #### 1. تثبيت الحزم وإعداد البيئة:
 ```bash
 # تثبيت حزم الواجهة
 npm install
 
-# إعداد وتثبيت حزم الـ API
+# إعداد وتثبيت حزم الـ API والذكاء الاصطناعي
 cd api
 python -m venv .venv
 .venv\Scripts\activate
@@ -129,19 +165,24 @@ copy .env.example .env
 
 > تتطلب مزايا المساعد الذكي وتوليد المقالات/النصائح ضبط `AMAL_SOVEREIGN_API_KEY` داخل `api/.env`، وإرسال رموز التحقق عبر البريد ضبط `AMAL_SMTP_USER` و `AMAL_SMTP_PASSWORD`.
 
-#### 2. تشغيل خوادم التطوير:
+#### 2. تشغيل خوادم التطوير (Frontend + Backend + AI):
 ```bash
-# تشغيل الفرونت إند (من المجلد الرئيسي)
-npm run dev
+# النافذة الأولى: تشغيل الباك إند ومحركات الذكاء الاصطناعي (من مجلد api)
+cd api
+uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 
-# تشغيل الباك إند (في نافذة أخرى من مجلد api)
-uvicorn app.main:app --reload --port 8000
+# النافذة الثانية: تشغيل الفرونت إند (من المجلد الرئيسي)
+npm run dev
 ```
+> بعد التشغيل: الواجهة على `http://localhost:5173` والـ API على `http://127.0.0.1:8000` والتوثيق على `http://127.0.0.1:8000/docs`.
 
 ### 3. الفحص وبناء نسخة الإنتاج:
 ```bash
 # فحص الواجهة بـ oxlint
 npm run lint
+
+# تشغيل اختبارات الواجهة للصوت
+npm test
 
 # تشغيل اختبارات الخادم الخلفي (من مجلد api)
 python -m pytest

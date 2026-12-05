@@ -21,7 +21,7 @@ export function TypingIndicator({ onReplyClick }) {
 
       <div className="flex flex-col gap-1 items-start">
         <GooThinking
-          interactive
+          interactive={Boolean(onReplyClick)}
           autoCycle={false}
           onComplete={onReplyClick}
         />

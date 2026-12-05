@@ -1,13 +1,15 @@
+from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_API_DIR = Path(__file__).resolve().parents[1]
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="AMAL_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="AMAL_", env_file=_API_DIR / ".env", extra="ignore")
 
     env: Literal["development", "test", "production"]
     allowed_origins: str = "http://localhost:5173"
@@ -26,6 +28,16 @@ class Settings(BaseSettings):
     sovereign_api_key: str = ""
     sovereign_base_url: str = "https://backend.sovereigneg.com/v1"
     sovereign_model: str = "SovereignEG/Qwen3.8-27B-FP8"
+    text_model_path: str = ""
+    trimodal_model_path: str = ""
+    model_device: Literal["auto", "cpu", "cuda"] = "auto"
+    voice_model_dir: str = ""
+    voice_integration_dir: str = ""
+    voice_device: Literal["auto", "cpu", "cuda"] = "cpu"
+    max_audio_bytes: int = Field(default=15 * 1024 * 1024, ge=1024, le=50 * 1024 * 1024)
+    image_cache_dir: str = "./.cache/image_models"
+    image_device: Literal["auto", "cpu", "cuda"] = "auto"
+    max_image_bytes: int = Field(default=10 * 1024 * 1024, ge=1024, le=25 * 1024 * 1024)
 
     @model_validator(mode="after")
     def require_https_for_production(self):

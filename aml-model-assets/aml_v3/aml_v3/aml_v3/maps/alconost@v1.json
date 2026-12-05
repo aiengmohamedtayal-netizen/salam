@@ -1,0 +1,18 @@
+{
+  "dataset_id": "alconost",
+  "version": "v1",
+  "status": "inactive",
+  "status_note": "Paid commercial license not obtained. Do not download or use.",
+  "map": {
+    "Neutral": "neutral",
+    "Happy": "happy",
+    "Sad": "sad",
+    "Angry": "angry",
+    "Fear": "fearful",
+    "Disgust": null,
+    "Surprise": null,
+    "Frustrated": null,
+    "Whisper": null
+  },
+  "notes": "From Manus label-taxonomy-mapping.md. Frustrated is not mapped to anxious or stressed. Whisper is a style, not an emotion."
+}

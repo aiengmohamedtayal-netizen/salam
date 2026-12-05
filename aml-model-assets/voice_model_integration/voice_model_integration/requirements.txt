@@ -1,0 +1,8 @@
+# Inference only. No training libraries, no internet at runtime, no GPU required.
+# Tested exact versions are in INTEGRATION.md. Floors below are the tested major/minor lines.
+torch>=2.4
+transformers>=5.0,<6
+librosa>=0.11
+soundfile>=0.13
+numpy>=2.0
+scipy>=1.13

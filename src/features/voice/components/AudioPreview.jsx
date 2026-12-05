@@ -29,15 +29,27 @@ function formatTime(seconds) {
 export function AudioPreview({
   audioUrl,
   duration = 0,
+  fileName = null,
+  fileSize = null,
+  statusLabel = null,
+  reRecordLabel = null,
+  deleteLabel = null,
   onReRecord,
   onDelete,
+  onDurationLoaded,
+  disabled = false,
   className,
 }) {
   const { t } = useTranslation();
   const audioRef = useRef(null);
+  const onDurationLoadedRef = useRef(onDurationLoaded);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [audioDuration, setAudioDuration] = useState(duration);
+
+  useEffect(() => {
+    onDurationLoadedRef.current = onDurationLoaded;
+  }, [onDurationLoaded]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -46,6 +58,7 @@ export function AudioPreview({
     const handleLoadedMetadata = () => {
       if (audio.duration && !isNaN(audio.duration) && isFinite(audio.duration)) {
         setAudioDuration(audio.duration);
+        onDurationLoadedRef.current?.(audio.duration);
       }
     };
 
@@ -104,18 +117,32 @@ export function AudioPreview({
       <audio ref={audioRef} src={audioUrl} preload="metadata" />
 
       {/* Status Bar */}
-      <div className="flex items-center justify-between text-xs pb-2 border-b border-surface-border/60">
-        <div className="flex items-center gap-2 text-emerald-700 font-semibold">
+      <div className="flex items-center justify-between gap-2 text-xs pb-2 border-b border-surface-border/60">
+        <div className="flex items-center gap-2 text-emerald-700 font-semibold min-w-0">
           <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span>{t('voice.recordingComplete')}</span>
+          <span className="truncate">{statusLabel || t('voice.recordingComplete')}</span>
         </div>
-        <div className="flex items-center gap-1.5 text-text-muted font-mono">
+        <div className="flex items-center gap-1.5 text-text-muted font-mono shrink-0">
           <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>
+          <span dir="ltr" className="inline-block">
             {formatTime(currentTime)} / {formatTime(audioDuration || duration)}
           </span>
         </div>
       </div>
+
+      {/* Selected file metadata when uploaded */}
+      {fileName && (
+        <div className="flex items-center justify-between gap-2 text-xs text-text-secondary bg-surface-elevated/60 px-3 py-1.5 rounded-lg border border-surface-border/60">
+          <span dir="auto" className="truncate font-medium" title={fileName}>
+            {fileName}
+          </span>
+          {fileSize && (
+            <span dir="ltr" className="inline-block text-[11px] text-text-muted font-mono shrink-0">
+              {fileSize}
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Playback Controls & Scrubber */}
       <div className="flex items-center gap-3">
@@ -156,10 +183,11 @@ export function AudioPreview({
           variant="ghost"
           size="sm"
           onClick={onReRecord}
+          disabled={disabled}
           className="h-8 px-2.5 text-xs text-text-secondary hover:text-teal-700 flex items-center gap-1.5"
         >
           <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>{t('voice.reRecord')}</span>
+          <span>{reRecordLabel || t('voice.reRecord')}</span>
         </Button>
 
         <Button
@@ -167,10 +195,11 @@ export function AudioPreview({
           variant="ghost"
           size="sm"
           onClick={onDelete}
+          disabled={disabled}
           className="h-8 px-2.5 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 flex items-center gap-1.5"
         >
           <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>{t('voice.deleteRecording')}</span>
+          <span>{deleteLabel || t('voice.deleteRecording')}</span>
         </Button>
       </div>
     </div>

@@ -1,0 +1,10 @@
+{
+  "sr": 16000,
+  "mono": true,
+  "normalize": "zero_mean_unit_var",
+  "win_sec": 6.0,
+  "min_sec": 0.5,
+  "min_tail_sec": 1.0,
+  "silence_rms_db": -50.0,
+  "max_sec_inference": 120.0
+}

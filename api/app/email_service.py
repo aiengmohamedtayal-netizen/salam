@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html
 import logging
 import smtplib
 import ssl
@@ -13,121 +14,97 @@ logger = logging.getLogger("amal.email")
 
 
 def generate_otp_html(code: str, name: str = "") -> str:
-    greeting = f"مرحباً {name}،" if name else "مرحباً،"
+    safe_name = html.escape(name.strip())
+    safe_code = html.escape(code.strip())
+    greeting = f"مرحباً بك، {safe_name} 👋" if safe_name else "مرحباً بك في أمل 👋"
+
+    digit_cells = "".join(
+        f"""
+        <td style="padding:0 4px;">
+          <div style="width:42px;height:54px;line-height:54px;text-align:center;background:#ffffff;border:1px solid #dfd3f6;border-radius:12px;font-family:'Courier New',Consolas,monospace;font-size:28px;font-weight:800;color:#4c1d95;box-shadow:0 2px 8px rgba(76,29,149,0.08);user-select:all;">
+            {ch}
+          </div>
+        </td>"""
+        for ch in safe_code
+    )
+
     return f"""<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>رمز التحقق - منصة أمل</title>
-  <style>
-    body {{
-      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-      background-color: #f8fafc;
-      margin: 0;
-      padding: 24px;
-      color: #1e293b;
-      direction: rtl;
-    }}
-    .container {{
-      max-width: 520px;
-      margin: 0 auto;
-      background: #ffffff;
-      border-radius: 16px;
-      overflow: hidden;
-      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
-      border: 1px solid #e2e8f0;
-    }}
-    .header {{
-      background: linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%);
-      padding: 32px 24px;
-      text-align: center;
-      color: #ffffff;
-    }}
-    .header h1 {{
-      margin: 0;
-      font-size: 26px;
-      font-weight: 700;
-      letter-spacing: -0.5px;
-    }}
-    .header p {{
-      margin: 8px 0 0;
-      font-size: 14px;
-      opacity: 0.9;
-    }}
-    .content {{
-      padding: 32px 24px;
-      text-align: center;
-    }}
-    .greeting {{
-      font-size: 18px;
-      font-weight: 600;
-      margin-bottom: 16px;
-      color: #0f172a;
-    }}
-    .description {{
-      font-size: 15px;
-      line-height: 1.6;
-      color: #475569;
-      margin-bottom: 28px;
-    }}
-    .otp-box {{
-      background: #f5f3ff;
-      border: 2px dashed #7c3aed;
-      border-radius: 12px;
-      padding: 20px;
-      margin: 0 auto 28px;
-      display: inline-block;
-      min-width: 220px;
-    }}
-    .otp-code {{
-      font-size: 36px;
-      font-weight: 800;
-      letter-spacing: 8px;
-      color: #6d28d9;
-      font-family: monospace;
-      margin: 0;
-      user-select: all;
-    }}
-    .timer {{
-      font-size: 13px;
-      color: #64748b;
-      margin-top: 8px;
-    }}
-    .footer {{
-      padding: 20px 24px;
-      background: #f8fafc;
-      border-top: 1px solid #e2e8f0;
-      text-align: center;
-      font-size: 12px;
-      color: #94a3b8;
-      line-height: 1.5;
-    }}
-  </style>
 </head>
-<body>
-  <div class="container">
-    <div class="header">
-      <h1>منصة أمل | AMAL</h1>
-      <p>الرعاية والتوعية النفسية بالذكاء الاصطناعي</p>
-    </div>
-    <div class="content">
-      <div class="greeting">{greeting}</div>
-      <div class="description">
-        شكراً لانضمامك إلى منصة <strong>أمل</strong>. لتأكيد حسابك وإتمام عملية التسجيل، يُرجى استخدام رمز التحقق لمرة واحدة (OTP) التالي:
-      </div>
-      <div class="otp-box">
-        <div class="otp-code">{code}</div>
-        <div class="timer">ينتهي الرمز خلال 10 دقائق</div>
-      </div>
-      <div class="description" style="font-size: 13px; color: #94a3b8; margin-bottom: 0;">
-        إذا لم تقم بإنشاء حساب في منصة أمل، يمكنك تجاهل هذه الرسالة بأمان.
-      </div>
-    </div>
-    <div class="footer">
-      هذه رسالة آلية تم إرسالها لتأكيد التسجيل في منصة أمل.<br>
-      © 2026 AMAL Platform. جميع الحقوق محفوظة.
-    </div>
-  </div>
+<body style="margin:0;padding:24px 12px;background-color:#f2eefb;font-family:'Cairo','Segoe UI',Tahoma,Arial,sans-serif;color:#1e1233;direction:rtl;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;margin:0 auto;background-color:#ffffff;border-radius:24px;overflow:hidden;border:1px solid #e6dcf7;box-shadow:0 16px 42px rgba(76,29,149,0.12);">
+    <tr>
+      <td align="center" style="background-color:#4c1d95;background-image:linear-gradient(135deg,#3b1675 0%,#6332ab 55%,#8b5cf6 100%);padding:32px 24px 28px;border-bottom-left-radius:28px;border-bottom-right-radius:28px;">
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto;">
+          <tr>
+            <td align="center" style="padding-bottom:6px;">
+              <span style="display:inline-block;padding:5px 14px;border-radius:999px;background-color:rgba(255,255,255,0.16);border:1px solid rgba(255,255,255,0.28);color:#f5edff;font-size:12px;font-weight:700;letter-spacing:0.3px;">
+                ✦ منصة أمل للوعي النفسي الذكي
+              </span>
+            </td>
+          </tr>
+          <tr>
+            <td align="center">
+              <div style="font-size:34px;font-weight:900;color:#ffffff;line-height:1.15;margin:4px 0 2px;">
+                أمل
+              </div>
+              <div style="font-size:11px;font-weight:700;letter-spacing:5px;color:#e5d6ff;text-transform:uppercase;">
+                AMAL PLATFORM
+              </div>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+
+    <tr>
+      <td align="center" style="padding:32px 24px 20px;background:linear-gradient(180deg,#ffffff 0%,#faf8ff 100%);">
+        <h1 style="margin:0 0 12px;font-size:23px;font-weight:800;color:#1e1233;line-height:1.4;">
+          {greeting}
+        </h1>
+        <p style="margin:0 auto 24px;max-width:420px;font-size:15px;line-height:1.8;color:#4a3966;">
+          شكراً لاستخدامك <strong>منصة أمل</strong>. لتأكيد حسابك وإتمام عملية التسجيل، يُرجى استخدام رمز التحقق التالي (OTP) لمرة واحدة فقط:
+        </p>
+
+        <table role="presentation" dir="ltr" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto 18px;padding:10px 8px;background-color:#f4effc;border:1px solid #e1d4f6;border-radius:18px;box-shadow:0 8px 24px rgba(109,40,217,0.08);">
+          <tr>
+            {digit_cells}
+          </tr>
+        </table>
+
+        <p style="margin:0 0 24px;font-size:13px;font-weight:700;color:#5b3fa3;">
+          ⏱ ينتهي الرمز خلال 10 دقائق
+        </p>
+
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:420px;margin:0 auto 8px;background-color:#faf7ff;border:1px solid #e4d8f8;border-radius:999px;">
+          <tr>
+            <td align="center" style="padding:10px 18px;font-size:13px;color:#4a3966;font-weight:600;">
+              🛡️ لا تشارك هذا الرمز مع أي شخص حفاظاً على أمان حسابك.
+            </td>
+          </tr>
+        </table>
+
+        <p style="margin:18px 0 0;font-size:12px;color:#7a6a96;line-height:1.6;">
+          إذا لم تقم بطلب إنشاء حساب في منصة أمل، يمكنك تجاهل هذه الرسالة بأمان.
+        </p>
+      </td>
+    </tr>
+
+    <tr>
+      <td align="center" style="padding:20px 24px;background-color:#ede6fb;background-image:linear-gradient(180deg,#f6f2fe 0%,#e5daf9 100%);border-top:1px solid #ebe2fb;">
+        <div style="font-size:14px;font-weight:800;color:#4c1d95;margin-bottom:4px;">
+          💜 فريق منصة أمل
+        </div>
+        <div style="font-size:11px;color:#6c5a8a;">
+          © 2026 AMAL Platform. جميع الحقوق محفوظة.
+        </div>
+      </td>
+    </tr>
+  </table>
 </body>
 </html>"""
 

@@ -5,13 +5,76 @@ import { MultimodalAnalysisCard } from '../components/MultimodalAnalysisCard';
 import { SocialPostPreview } from '../components/SocialPostPreview';
 import { AnalysisProcess } from '../components/AnalysisProcess';
 import { MultimodalResult } from '../components/MultimodalResult';
+import { ImageAnalysisResult } from '../components/ImageAnalysisResult';
 import { AnalysisPipelineVisual } from '../components/AnalysisPipelineVisual';
 import { SignalOverview } from '../components/SignalOverview';
 import { useTranslation } from '@/context/LanguageContext';
 import { fadeUp, safeMotion } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import { ErrorState } from '@/components/feedback/ErrorState';
-import { analyzeMultimodalPost } from '@/services/amalApi';
+import { AiGuidanceCard } from '@/components/feedback/AiGuidanceCard';
+import { VoiceResult } from '@/features/voice/components/VoiceResult';
+import { analyzeImage, analyzeMultimodalPost, analyzeVoice, synthesizeMultimodal } from '@/services/amalApi';
+
+function formatErrorWithRequestId(message, requestId) {
+  if (!requestId) return message;
+  return (
+    <>
+      <span>{message}</span>{' '}
+      <span dir="ltr" className="inline-block font-mono text-xs text-text-muted">
+        ({requestId})
+      </span>
+    </>
+  );
+}
+
+function mapMultimodalApiErrorText(err, t, language) {
+  if (err?.code === 'RAW_MEDIA_PREPROCESSING_UNAVAILABLE') {
+    return language === 'en'
+      ? 'Raw image preprocessing is unavailable because 49-d visual feature extractors are not bundled. Please add Arabic post text or a voice recording to run real inference.'
+      : 'معالجة الصور الخام غير متاحة لأن مستخرِج الخصائص البصرية (49 بُعداً) غير مرفق. يرجى إدخال نص عربي أو تسجيل صوتي لتشغيل الاستدلال الفعلي.';
+  }
+  if (err?.code === 'AUTH_REQUIRED') {
+    return language === 'en'
+      ? 'Please sign in first to run analysis.'
+      : 'يرجى تسجيل الدخول أولاً لإجراء التحليل.';
+  }
+  return t('multimodal.apiUnavailable');
+}
+
+function mapVoiceApiErrorText(err, t) {
+  const code = err?.code || 'API_ERROR';
+  const map = {
+    AUTH_REQUIRED: t('voice.apiErrors.authRequired'),
+    CSRF_INVALID: t('voice.apiErrors.csrfInvalid'),
+    AUDIO_TOO_LARGE: t('voice.apiErrors.tooLarge'),
+    UNSUPPORTED_AUDIO_FORMAT: t('voice.apiErrors.unsupportedFormat'),
+    INVALID_AUDIO: t('voice.apiErrors.invalidAudio'),
+    RATE_LIMITED: t('voice.apiErrors.rateLimited'),
+    MODEL_UNAVAILABLE: t('voice.apiErrors.modelUnavailable'),
+    MODEL_INFERENCE_FAILED: t('voice.apiErrors.inferenceFailed'),
+    API_TIMEOUT: t('voice.apiErrors.timeout'),
+    API_UNAVAILABLE: t('voice.apiErrors.networkUnavailable'),
+  };
+  return map[code] || t('voice.apiErrors.generic');
+}
+
+function mapImageApiErrorText(err, t) {
+  const code = err?.code || 'API_ERROR';
+  const map = {
+    AUTH_REQUIRED: t('multimodal.imageApiErrors.authRequired'),
+    CSRF_INVALID: t('multimodal.imageApiErrors.csrfInvalid'),
+    IMAGE_TOO_LARGE: t('multimodal.imageApiErrors.tooLarge'),
+    UNSUPPORTED_IMAGE_FORMAT: t('multimodal.imageApiErrors.unsupportedFormat'),
+    INVALID_IMAGE: t('multimodal.imageApiErrors.invalidImage'),
+    RATE_LIMITED: t('multimodal.imageApiErrors.rateLimited'),
+    MODEL_UNAVAILABLE: t('multimodal.imageApiErrors.modelUnavailable'),
+    MODEL_INFERENCE_FAILED: t('multimodal.imageApiErrors.inferenceFailed'),
+    API_TIMEOUT: t('multimodal.imageApiErrors.timeout'),
+    API_UNAVAILABLE: t('multimodal.imageApiErrors.networkUnavailable'),
+  };
+  return map[code] || t('multimodal.imageApiErrors.generic');
+}
 
 /**
  * MultimodalAnalysisPage Component
@@ -19,7 +82,7 @@ import { analyzeMultimodalPost } from '@/services/amalApi';
  * Multimodal analysis workspace integrated with the AMAL API.
  */
 export function MultimodalAnalysisPage() {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
 
   const [activeTab, setActiveTab] = useState('workspace');
   const [text, setText] = useState('');
@@ -30,7 +93,12 @@ export function MultimodalAnalysisPage() {
   const [audioDuration, setAudioDuration] = useState(0);
   const [viewState, setViewState] = useState('input'); // 'input' | 'analyzing' | 'result'
   const [multimodalResult, setMultimodalResult] = useState(null);
-  const [analysisError, setAnalysisError] = useState('');
+  const [imageResult, setImageResult] = useState(null);
+  const [imageError, setImageError] = useState('');
+  const [voiceResult, setVoiceResult] = useState(null);
+  const [voiceError, setVoiceError] = useState('');
+  const [synthesisResult, setSynthesisResult] = useState(null);
+  const [analysisError, setAnalysisError] = useState(null);
 
   // Determine active input modality across Text, Image, Voice
   const modality = useMemo(() => {
@@ -73,22 +141,136 @@ export function MultimodalAnalysisPage() {
     setAudioUrl(null);
     setAudioDuration(0);
     setMultimodalResult(null);
-    setAnalysisError('');
+    setImageResult(null);
+    setImageError('');
+    setVoiceResult(null);
+    setVoiceError('');
+    setSynthesisResult(null);
+    setAnalysisError(null);
     setViewState('input');
   };
 
   const handleStartAnalysis = async () => {
     if (modality === 'empty') return;
-    setAnalysisError('');
+    const hasText = Boolean(text && text.trim().length > 0);
+    const hasImage = Boolean(imageFile && imagePreviewUrl);
+    const hasAudio = Boolean(audioBlob && audioUrl && audioDuration >= 2);
+
+    setAnalysisError(null);
+    setImageResult(null);
+    setImageError('');
+    setVoiceResult(null);
+    setVoiceError('');
+    setMultimodalResult(null);
+    setSynthesisResult(null);
     setViewState('analyzing');
+
     try {
-      const res = await analyzeMultimodalPost({ text, modality }, 'ar');
-      setMultimodalResult(res);
+      const tasks = {};
+      if (hasText) {
+        tasks.text = analyzeMultimodalPost({ text, modality }, language);
+      }
+      if (hasImage) {
+        tasks.image = analyzeImage(imageFile, language);
+      }
+      if (hasAudio) {
+        tasks.audio = analyzeVoice(audioBlob, language);
+      }
+
+      const keys = Object.keys(tasks);
+      const settledList = await Promise.allSettled(Object.values(tasks));
+      const outcomes = Object.fromEntries(keys.map((k, idx) => [k, settledList[idx]]));
+
+      const textOut = outcomes.text;
+      const imageOut = outcomes.image;
+      const audioOut = outcomes.audio;
+
+      const anySuccess = settledList.some((entry) => entry.status === 'fulfilled');
+      if (!anySuccess) {
+        const firstErr =
+          (textOut?.status === 'rejected' && { kind: 'text', err: textOut.reason }) ||
+          (imageOut?.status === 'rejected' && { kind: 'image', err: imageOut.reason }) ||
+          (audioOut?.status === 'rejected' && { kind: 'audio', err: audioOut.reason });
+        const msg =
+          firstErr?.kind === 'image'
+            ? mapImageApiErrorText(firstErr.err, t)
+            : firstErr?.kind === 'audio'
+            ? mapVoiceApiErrorText(firstErr.err, t)
+            : mapMultimodalApiErrorText(firstErr?.err, t, language);
+        setAnalysisError(formatErrorWithRequestId(msg, firstErr?.err?.requestId));
+        setViewState('error');
+        return;
+      }
+
+      if (imageOut?.status === 'fulfilled') {
+        setImageResult(imageOut.value);
+      } else if (imageOut?.status === 'rejected') {
+        setImageError(formatErrorWithRequestId(mapImageApiErrorText(imageOut.reason, t), imageOut.reason?.requestId));
+      }
+
+      if (audioOut?.status === 'fulfilled') {
+        setVoiceResult(audioOut.value);
+      } else if (audioOut?.status === 'rejected') {
+        setVoiceError(formatErrorWithRequestId(mapVoiceApiErrorText(audioOut.reason, t), audioOut.reason?.requestId));
+      }
+
+      if (textOut?.status === 'fulfilled') {
+        let mmRes = textOut.value;
+        const processedSet = new Set(mmRes.analyzedModalities || []);
+        let remainingUnprocessed = [...(mmRes.unprocessedModalities || [])];
+
+        if (imageOut?.status === 'fulfilled') {
+          processedSet.add('image');
+          remainingUnprocessed = remainingUnprocessed.filter((m) => m !== 'image');
+        }
+        if (audioOut?.status === 'fulfilled') {
+          processedSet.add('voice');
+          remainingUnprocessed = remainingUnprocessed.filter((m) => m !== 'audio');
+        }
+
+        const updatedVisualNote = remainingUnprocessed.length
+          ? language === 'en'
+            ? `Unprocessed modalities (${remainingUnprocessed.join(', ')}): could not be evaluated in this run.`
+            : `الوسائط غير المعالجة (${remainingUnprocessed.join('، ')}): تعذر تحليلها في هذه المحاولة.`
+          : null;
+
+        mmRes = {
+          ...mmRes,
+          analyzedModalities: Array.from(processedSet),
+          unprocessedModalities: remainingUnprocessed,
+          visualNote: updatedVisualNote,
+        };
+        setMultimodalResult(mmRes);
+      } else if (textOut?.status === 'rejected') {
+        setVoiceError(
+          formatErrorWithRequestId(
+            mapMultimodalApiErrorText(textOut.reason, t, language),
+            textOut.reason?.requestId
+          )
+        );
+      }
+
+      const succeededCount = [textOut, imageOut, audioOut].filter((o) => o?.status === 'fulfilled').length;
+      if (succeededCount >= 2) {
+        const synth = await synthesizeMultimodal(
+          {
+            modality,
+            text,
+            textResult: textOut?.status === 'fulfilled' ? textOut.value : null,
+            imageResult: imageOut?.status === 'fulfilled' ? imageOut.value : null,
+            voiceResult: audioOut?.status === 'fulfilled' ? audioOut.value : null,
+          },
+          language
+        ).catch(() => null);
+        if (synth) {
+          setSynthesisResult(synth);
+        }
+      }
+
       setViewState('result');
     } catch (err) {
-      setAnalysisError(
-        t('multimodal.apiUnavailable') + (err?.requestId ? ` (${err.requestId})` : '')
-      );
+      const msg = mapMultimodalApiErrorText(err, t, language);
+      setAnalysisError(formatErrorWithRequestId(msg, err?.requestId));
       setViewState('error');
     }
   };
@@ -199,12 +381,58 @@ export function MultimodalAnalysisPage() {
             )}
 
             {viewState === 'result' && (
-              <div className="max-w-4xl mx-auto">
-                <MultimodalResult
-                  modality={modality}
-                  dynamicResult={multimodalResult}
-                  onReset={handleReset}
-                />
+              <div className="max-w-4xl mx-auto space-y-4">
+                {!multimodalResult ? (
+                  <>
+                    {imageError && (
+                      <div className="p-3.5 rounded-[var(--radius-lg)] bg-amber-500/10 border border-amber-500/30 text-xs text-amber-900 leading-relaxed">
+                        {imageError}
+                      </div>
+                    )}
+                    {voiceError && (
+                      <div className="p-3.5 rounded-[var(--radius-lg)] bg-amber-500/10 border border-amber-500/30 text-xs text-amber-900 leading-relaxed">
+                        {voiceError}
+                      </div>
+                    )}
+                    {synthesisResult && (
+                      <AiGuidanceCard
+                        guidance={synthesisResult}
+                        aiEnhanced={Boolean(synthesisResult.ai_enhanced)}
+                        crossModalNoteAr={synthesisResult.crossModalNoteAr}
+                        crossModalNoteEn={synthesisResult.crossModalNoteEn}
+                        titleAr="الملخص الشامل متعدد الوسائط"
+                        titleEn="Unified Multimodal Synthesis"
+                      />
+                    )}
+                    {imageResult && (
+                      <ImageAnalysisResult
+                        result={imageResult}
+                        onReset={handleReset}
+                        hideReset={Boolean(voiceResult)}
+                        hideDisclaimer={Boolean(voiceResult)}
+                        hideGuidance={Boolean(synthesisResult)}
+                      />
+                    )}
+                    {voiceResult && (
+                      <VoiceResult
+                        result={voiceResult}
+                        onReset={handleReset}
+                        hideGuidance={Boolean(synthesisResult)}
+                      />
+                    )}
+                  </>
+                ) : (
+                  <MultimodalResult
+                    modality={modality}
+                    dynamicResult={multimodalResult}
+                    imageResult={imageResult}
+                    imageError={imageError}
+                    voiceResult={voiceResult}
+                    voiceError={voiceError}
+                    synthesisResult={synthesisResult}
+                    onReset={handleReset}
+                  />
+                )}
               </div>
             )}
             {viewState === 'error' && (

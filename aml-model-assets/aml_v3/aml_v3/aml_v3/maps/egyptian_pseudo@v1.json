@@ -1,0 +1,17 @@
+{
+  "dataset_id": "egyptian_pseudo",
+  "version": "v1",
+  "status": "active",
+  "status_note": "Original label strings are ASSUMED from the v2 model classes; verify against the real file.",
+  "map": {
+    "calm": "calm",
+    "happy": "happy",
+    "anger_fear": {
+      "canonical": null,
+      "regime_overrides": {
+        "model3": "anger_fear"
+      }
+    }
+  },
+  "notes": "HuBERT-generated pseudo-labels. anger_fear is a combined class: it has NO canonical8 label (not angry, not fearful)."
+}

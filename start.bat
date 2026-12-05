@@ -56,17 +56,19 @@ if exist "%API_DIR%\.venv\Scripts\python.exe" (
 
 REM 6. تشغيل سيرفر الباك إند (FastAPI) على المنفذ 8000
 echo [1/2] جاري تشغيل سيرفر الباك إند (FastAPI على المنفذ 8000)...
-start "AMAL - Backend API (Port 8000)" /D "%API_DIR%" cmd /k ""%PY_CMD%" -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload"
+start "AMAL - Backend API (Port 8000)" /D "%API_DIR%" cmd /k ""%PY_CMD%" -B -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload"
 
-REM انتظار ثوان للتأكد من إقلاع الباك إند بالكامل
-ping 127.0.0.1 -n 5 >nul
+REM انتظار جاهزية الباك إند فعلياً قبل تشغيل الواجهة لتجنب ECONNREFUSED
+echo       - بانتظار جاهزية الباك إند على المنفذ 8000...
+powershell -NoProfile -Command "$d=[DateTime]::UtcNow.AddSeconds(90); while([DateTime]::UtcNow -lt $d){ try{ $r=Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:8000/health' -TimeoutSec 2; if($r.StatusCode -eq 200){ exit 0 } } catch{} Start-Sleep -Milliseconds 500 }; exit 1" >nul 2>&1
+if %ERRORLEVEL% neq 0 echo [تنبيه] استغرق الباك إند وقتاً أطول من المعتاد؛ يمكنك متابعة التقدم في نافذة الباك إند.
 
 REM 7. تشغيل سيرفر الواجهة الأمامية (Vite) على المنفذ 5173
 echo [2/2] جاري تشغيل سيرفر الواجهة الأمامية (Vite على المنفذ 5173)...
 start "AMAL - Frontend Vite (Port 5173)" /D "%APP_DIR%" cmd /k "npm.cmd run dev"
 
-REM انتظار ثوان لتجهيز الواجهة
-ping 127.0.0.1 -n 3 >nul
+REM انتظار جاهزية منفذ Vite قبل فتح المتصفح
+powershell -NoProfile -Command "$d=[DateTime]::UtcNow.AddSeconds(30); while([DateTime]::UtcNow -lt $d){ try{ $r=Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:5173/' -TimeoutSec 2; if($r.StatusCode -eq 200){ exit 0 } } catch{} Start-Sleep -Milliseconds 500 }; exit 1" >nul 2>&1
 
 echo.
 echo ===================================================

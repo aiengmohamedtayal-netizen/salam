@@ -1,0 +1,2 @@
+{"cohort_mode": "human_only", "label_regime": "model3", "n_splits": 5, "seed": 0, "speaker_cap_train": null,
+ "val_fraction": 0.15, "unknown_speaker_policy": "pool"}

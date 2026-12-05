@@ -12,8 +12,15 @@ import { cn } from '@/lib/utils';
  * @param {'textOnly'|'imageOnly'|'multimodal'} props.modality
  * @param {string} [props.className]
  */
-export function ExplanationPanel({ modality = 'multimodal', className }) {
-  const { t } = useTranslation();
+export function ExplanationPanel({
+  modality = 'multimodal',
+  dynamicResult = null,
+  imageResult = null,
+  synthesisResult = null,
+  className,
+}) {
+  const { t, language } = useTranslation();
+  const isEn = language === 'en';
   const [activeTab, setActiveTab] = useState(() => {
     if (modality === 'imageOnly') return 'vision';
     return 'text';
@@ -22,8 +29,19 @@ export function ExplanationPanel({ modality = 'multimodal', className }) {
   const tabs = [
     { id: 'text', label: t('multimodal.results.tabText'), icon: Type, disabled: modality === 'imageOnly' },
     { id: 'vision', label: t('multimodal.results.tabVision'), icon: Eye, disabled: modality === 'textOnly' },
-    { id: 'fusion', label: t('multimodal.results.tabCombined'), icon: Layers, disabled: modality !== 'multimodal' },
+    { id: 'fusion', label: t('multimodal.results.tabCombined'), icon: Layers, disabled: modality === 'textOnly' || modality === 'imageOnly' },
   ];
+
+  const signals = Array.isArray(dynamicResult?.linguisticSignals) ? dynamicResult.linguisticSignals : [];
+  const confidencePct = Number.isFinite(dynamicResult?.confidenceScore)
+    ? Math.round(dynamicResult.confidenceScore * 100)
+    : null;
+  const distressPct = Number.isFinite(dynamicResult?.distressProbability)
+    ? Math.round(dynamicResult.distressProbability * 100)
+    : null;
+  const unprocessed = Array.isArray(dynamicResult?.unprocessedModalities)
+    ? dynamicResult.unprocessedModalities
+    : [];
 
   return (
     <div
@@ -74,26 +92,32 @@ export function ExplanationPanel({ modality = 'multimodal', className }) {
             <span className="font-semibold text-teal-800">
               {t('multimodal.results.textMarkers')}:
             </span>{' '}
-            {t('multimodal.results.textMarkersDesc')}
+            {signals.length > 0
+              ? signals.join(' • ')
+              : isEn
+              ? 'No recognized Arabic attribution tokens were matched.'
+              : 'لم تُطابَق عبارات عربية كافية لاستخراج أوزان التأثير.'}
           </div>
 
-          <div className="space-y-2 text-xs">
-            <div className="flex justify-between items-center text-text-muted">
-              <span>وزن المؤشرات اللغوية السلبية (Token Attention Weights)</span>
-              <span className="font-semibold text-text-primary">مرتفع نسبياً</span>
-            </div>
-            <div className="h-2 w-full bg-surface-border rounded-full overflow-hidden">
-              <div className="h-full bg-teal-600 rounded-full w-3/4" />
-            </div>
+          {confidencePct !== null && distressPct !== null && (
+            <div className="space-y-2 text-xs">
+              <div className="flex justify-between items-center text-text-muted">
+                <span>{isEn ? 'Calibrated Distress Indicator Score' : 'مؤشر الضيق المعايَر (Text Bundle)'}</span>
+                <span className="font-semibold text-text-primary font-mono">{distressPct}%</span>
+              </div>
+              <div className="h-2 w-full bg-surface-border rounded-full overflow-hidden">
+                <div className="h-full bg-teal-600 rounded-full transition-all" style={{ width: `${distressPct}%` }} />
+              </div>
 
-            <div className="flex justify-between items-center text-text-muted pt-1">
-              <span>تطابق نبرة اللهجة العامية المصرية (Colloquial Dialect Cues)</span>
-              <span className="font-semibold text-text-primary">متوافق</span>
+              <div className="flex justify-between items-center text-text-muted pt-1">
+                <span>{isEn ? 'Model Estimate Confidence' : 'درجة الثقة في التقدير'}</span>
+                <span className="font-semibold text-text-primary font-mono">{confidencePct}%</span>
+              </div>
+              <div className="h-2 w-full bg-surface-border rounded-full overflow-hidden">
+                <div className="h-full bg-teal-500 rounded-full transition-all" style={{ width: `${confidencePct}%` }} />
+              </div>
             </div>
-            <div className="h-2 w-full bg-surface-border rounded-full overflow-hidden">
-              <div className="h-full bg-teal-500 rounded-full w-4/5" />
-            </div>
-          </div>
+          )}
         </div>
       )}
 
@@ -103,25 +127,27 @@ export function ExplanationPanel({ modality = 'multimodal', className }) {
             <span className="font-semibold text-sky-800">
               {t('multimodal.results.visualMarkers')}:
             </span>{' '}
-            {t('multimodal.results.visualMarkersDesc')}
-          </div>
-
-          <div className="space-y-2 text-xs">
-            <div className="flex justify-between items-center text-text-muted">
-              <span>كثافة الألوان والسطوع (Color Saturation & Brightness)</span>
-              <span className="font-semibold text-text-primary">منخفض / خافت</span>
-            </div>
-            <div className="h-2 w-full bg-surface-border rounded-full overflow-hidden">
-              <div className="h-full bg-sky-600 rounded-full w-2/3" />
-            </div>
-
-            <div className="flex justify-between items-center text-text-muted pt-1">
-              <span>تركيز رقع الاهتمام البصري (Vision Transformer Patches)</span>
-              <span className="font-semibold text-text-primary">تجريدي عام</span>
-            </div>
-            <div className="h-2 w-full bg-surface-border rounded-full overflow-hidden">
-              <div className="h-full bg-sky-500 rounded-full w-3/5" />
-            </div>
+            {imageResult ? (
+              imageResult.facial_analysis?.face_count > 0 ? (
+                isEn
+                  ? `Detected ${imageResult.facial_analysis.face_count} face(s) via YuNet + ViT FER (${imageResult.facial_analysis.faces.map((f) => `${f.expression} ${Math.round((f.confidence || 0) * 100)}%`).join(', ')}). Standalone visual signal only—not merged with text distress score.`
+                  : `تم رصد ${imageResult.facial_analysis.face_count} وجه عبر YuNet + ViT FER (${imageResult.facial_analysis.faces.map((f) => `${f.expression} ${Math.round((f.confidence || 0) * 100)}%`).join('، ')}). إشارة بصرية مستقلة ولا تُدمج مع مؤشر الضيق اللغوي.`
+              ) : imageResult.ocr_analysis?.has_text ? (
+                isEn
+                  ? `Extracted ${imageResult.ocr_analysis.line_count} OCR text line(s) via EasyOCR (no detectable faces).`
+                  : `تم استخراج ${imageResult.ocr_analysis.line_count} سطر نصي عبر EasyOCR (بدون وجوه مرصودة).`
+              ) : isEn ? (
+                'Standalone image analysis completed: no detectable faces or readable text found.'
+              ) : (
+                'اكتمل التحليل المستقل للصورة: لم يُرصد وجه واضح أو نص مقروء.'
+              )
+            ) : unprocessed.includes('image')
+              ? isEn
+                ? 'Raw image preprocessing is not bundled (the checkpoint requires 49-d facial landmark sequences). No visual features were fabricated.'
+                : 'معالجة الصور الخام غير متاحة لأن النموذج يتطلب متسلسلات خصائص بصرية (49 بُعداً). لم يتم توليد أي نتائج بصرية وهمية.'
+              : isEn
+              ? 'Visual sequence features were evaluated by the 49-d visual encoder.'
+              : 'تم تقييم متسلسلات الخصائص البصرية عبر المشفر ذي 49 بُعداً.'}
           </div>
         </div>
       )}
@@ -132,17 +158,13 @@ export function ExplanationPanel({ modality = 'multimodal', className }) {
             <span className="font-semibold text-amber-800">
               {t('multimodal.results.fusionMarkers')}:
             </span>{' '}
-            {t('multimodal.results.fusionMarkersDesc')}
-          </div>
-
-          <div className="space-y-2 text-xs">
-            <div className="flex justify-between items-center text-text-muted">
-              <span>مصفوفة الانتباه المتقاطع (Cross-Attention Agreement)</span>
-              <span className="font-semibold text-text-primary">توافق ملحوظ</span>
-            </div>
-            <div className="h-2 w-full bg-surface-border rounded-full overflow-hidden">
-              <div className="h-full bg-amber-600 rounded-full w-5/6" />
-            </div>
+            {(isEn
+              ? synthesisResult?.crossModalNoteEn || synthesisResult?.summaryEn
+              : synthesisResult?.crossModalNoteAr || synthesisResult?.summaryAr) ||
+              dynamicResult?.visualNote ||
+              (isEn
+                ? 'Gated fusion runs across all preprocessed modalities supplied to the checkpoint.'
+                : 'يعمل الدمج الموزون على الوسائط المعالَجة المتوفرة فقط.')}
           </div>
         </div>
       )}

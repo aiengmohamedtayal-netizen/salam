@@ -19,6 +19,7 @@ import { Textarea } from '@/components/ui/Textarea';
 import { Badge } from '@/components/ui/Badge';
 import { Alert } from '@/components/ui/Alert';
 import { Progress } from '@/components/ui/Progress';
+import { AiGuidanceCard } from '@/components/feedback/AiGuidanceCard';
 import { cn } from '@/lib/utils';
 import { fadeUp, safeMotion } from '@/lib/motion';
 import { useTranslation } from '@/context/LanguageContext';
@@ -33,7 +34,7 @@ import { analyzeText } from '@/services/amalApi';
  * Calls ONLY the abstract analyzeText interface.
  */
 export function TextAnalysisCard({ className, onComplete }) {
-  const { isAr, t } = useTranslation();
+  const { isAr, language, t } = useTranslation();
   const [inputText, setInputText] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [analysisResult, setAnalysisResult] = useState(null);
@@ -104,14 +105,16 @@ export function TextAnalysisCard({ className, onComplete }) {
 
     try {
       // The API saves submitted assessments to the signed-in user's history.
-      const result = await analyzeText(inputText);
+      const result = await analyzeText(inputText, language);
       setAnalysisResult(result);
       if (typeof onComplete === 'function') {
         onComplete(result);
       }
     } catch (error) {
-      const message = error?.code === 'MODEL_UNAVAILABLE'
+      const message = error?.code === 'MODEL_UNAVAILABLE' || error?.code === 'MODEL_INFERENCE_FAILED'
         ? t('assessment.directAnalysis.modelError')
+        : error?.code === 'TEXT_TOO_LONG'
+        ? (isAr ? 'النص يتجاوز الحد الأقصى المسموح به.' : 'Text exceeds the maximum allowed length.')
         : t('assessment.directAnalysis.serviceError');
       setClientError(message);
     } finally {
@@ -132,6 +135,11 @@ export function TextAnalysisCard({ className, onComplete }) {
   const confidenceScore = Number.isFinite(analysisResult?.confidence_score)
     ? analysisResult.confidence_score
     : null;
+  const resolvedAbstainedSummary = analysisResult?.guidance
+    ? isAr
+      ? analysisResult.guidance.summaryAr || analysisResult.guidance.summary
+      : analysisResult.guidance.summaryEn || analysisResult.guidance.summary
+    : '';
 
   return (
     <Card
@@ -307,15 +315,15 @@ export function TextAnalysisCard({ className, onComplete }) {
             {...safeMotion(fadeUp)}
             className="pt-4 border-t border-surface-border space-y-5 text-start"
           >
-            {/* Edge Case: Insufficient Input */}
-            {analysisResult.status === 'insufficient_input' && (
+            {/* Edge Case: Insufficient Input / Abstained */}
+            {(analysisResult.status === 'insufficient_input' || analysisResult.status === 'abstained') && (
               <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-200 text-amber-950 space-y-2">
                 <div className="flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" aria-hidden="true" />
                   <span className="font-bold text-sm">{t('assessment.directAnalysis.insufficientTitle')}</span>
                 </div>
                 <p className="text-xs leading-relaxed text-amber-900">
-                  {analysisResult.guidance?.summary ||
+                  {resolvedAbstainedSummary ||
                     t('assessment.directAnalysis.insufficientBody')}
                 </p>
               </div>
@@ -433,16 +441,14 @@ export function TextAnalysisCard({ className, onComplete }) {
                     </div>
                   )}
 
-                {/* Guidance Summary */}
-                {analysisResult.guidance?.summary && (
-                  <div className="p-4 rounded-xl bg-teal-50/50 border border-teal-200 text-teal-950 space-y-2">
-                    <span className="text-xs font-bold block text-teal-900">
-                      {t('assessment.directAnalysis.guidanceTitle')}
-                    </span>
-                    <p className="text-xs sm:text-sm leading-relaxed text-teal-950">
-                      {analysisResult.guidance.summary}
-                    </p>
-                  </div>
+                {/* Guidance Summary & AI-Enhanced Recommendations */}
+                {analysisResult.guidance && (
+                  <AiGuidanceCard
+                    guidance={analysisResult.guidance}
+                    aiEnhanced={Boolean(analysisResult.ai_enhanced)}
+                    titleAr={t('assessment.directAnalysis.guidanceTitle')}
+                    titleEn={t('assessment.directAnalysis.guidanceTitle')}
+                  />
                 )}
               </div>
             )}

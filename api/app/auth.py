@@ -310,11 +310,11 @@ class AssessmentRecordPayload(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
     text: str = Field(min_length=1, max_length=10000)
-    answers: dict[str, str] = Field(default_factory=dict, max_length=10)
+    answers: dict[str, str] = Field(default_factory=dict, max_length=25)
     language: str = Field(default="ar", pattern="^(ar|en)$")
 
 
-def send_registration_otp(email: str, name: str = "", background_tasks: Any | None = None) -> dict[str, Any]:
+def send_registration_otp(email: str, name: str = "") -> dict[str, Any]:
     normalized_email = email.strip().lower()
     with _connect() as connection:
         existing = connection.execute(
@@ -341,10 +341,25 @@ def send_registration_otp(email: str, name: str = "", background_tasks: Any | No
             (normalized_email, code_hash, expires_at, now.isoformat()),
         )
 
-    if background_tasks is not None:
-        background_tasks.add_task(send_otp_email, normalized_email, code, name)
-    else:
-        send_otp_email(normalized_email, code, name)
+    delivery = send_otp_email(normalized_email, code, name)
+    if not delivery.get("sent"):
+        with _connect() as connection:
+            connection.execute("DELETE FROM otp_verifications WHERE email = ? COLLATE NOCASE", (normalized_email,))
+        if delivery.get("reason") == "SMTP_NOT_CONFIGURED":
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": "EMAIL_SERVICE_UNCONFIGURED",
+                    "message": "خدمة إرسال البريد الإلكتروني غير مُعدّة حالياً",
+                },
+            )
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "EMAIL_DELIVERY_FAILED",
+                "message": "تعذر إرسال رمز التحقق إلى بريدك الإلكتروني، يُرجى التحقق من البريد وإعادة المحاولة",
+            },
+        )
 
     return {
         "status": "ok",

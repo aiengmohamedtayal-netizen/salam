@@ -237,17 +237,21 @@ const routeChildren = [
   {
     path: 'voice',
     element: (
-      <Suspense fallback={<PageLoader />}>
-        <VoiceAnalysisPage />
-      </Suspense>
+      <ProtectedRoute>
+        <Suspense fallback={<PageLoader />}>
+          <VoiceAnalysisPage />
+        </Suspense>
+      </ProtectedRoute>
     ),
   },
   {
     path: 'voice-analysis',
     element: (
-      <Suspense fallback={<PageLoader />}>
-        <VoiceAnalysisPage />
-      </Suspense>
+      <ProtectedRoute>
+        <Suspense fallback={<PageLoader />}>
+          <VoiceAnalysisPage />
+        </Suspense>
+      </ProtectedRoute>
     ),
   },
 

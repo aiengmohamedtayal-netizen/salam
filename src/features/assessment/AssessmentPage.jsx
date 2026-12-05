@@ -264,7 +264,7 @@ export function AssessmentPage() {
             ) : (
               <ul className="mt-4 space-y-3">
                 {assessmentHistory.map((record) => {
-                  const statusKey = ['insufficient_input', 'model_unavailable'].includes(record.status)
+                  const statusKey = ['ok', 'out_of_scope', 'abstained', 'insufficient_input', 'model_unavailable'].includes(record.status)
                     ? record.status
                     : 'default';
                   return (

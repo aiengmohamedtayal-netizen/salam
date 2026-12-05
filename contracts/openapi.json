@@ -547,6 +547,120 @@
         }
       }
     },
+    "/api/v1/analysis/multimodal/synthesize": {
+      "post": {
+        "summary": "Synthesize Multimodal",
+        "operationId": "synthesize_multimodal_api_v1_analysis_multimodal_synthesize_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MultimodalSynthesizeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MultimodalSynthesizeResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/analysis/voice": {
+      "post": {
+        "summary": "Analyze Voice",
+        "operationId": "analyze_voice_api_v1_analysis_voice_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_analyze_voice_api_v1_analysis_voice_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceAnalysisResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/analysis/image": {
+      "post": {
+        "summary": "Analyze Image",
+        "operationId": "analyze_image_api_v1_analysis_image_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_analyze_image_api_v1_analysis_image_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageAnalysisResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/assistant/messages": {
       "post": {
         "summary": "Assistant Message",
@@ -656,6 +770,101 @@
   },
   "components": {
     "schemas": {
+      "AnalysisFactor": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "nameAr": {
+            "type": "string",
+            "title": "Namear"
+          },
+          "nameEn": {
+            "type": "string",
+            "title": "Nameen"
+          },
+          "descriptionAr": {
+            "type": "string",
+            "title": "Descriptionar"
+          },
+          "descriptionEn": {
+            "type": "string",
+            "title": "Descriptionen"
+          },
+          "impact": {
+            "type": "string",
+            "title": "Impact"
+          },
+          "impactLevel": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Impactlevel"
+          },
+          "percentageWeight": {
+            "type": "integer",
+            "title": "Percentageweight"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "nameAr",
+          "nameEn",
+          "descriptionAr",
+          "descriptionEn",
+          "impact",
+          "impactLevel",
+          "percentageWeight"
+        ],
+        "title": "AnalysisFactor"
+      },
+      "AnalysisGuidance": {
+        "properties": {
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "summaryAr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summaryar"
+          },
+          "summaryEn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summaryen"
+          },
+          "recommendations": {
+            "items": {
+              "$ref": "#/components/schemas/RecommendationItem"
+            },
+            "type": "array",
+            "title": "Recommendations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "summary"
+        ],
+        "title": "AnalysisGuidance"
+      },
       "AnalysisRequest": {
         "properties": {
           "text": {
@@ -675,7 +884,7 @@
               "type": "string"
             },
             "type": "object",
-            "maxProperties": 10,
+            "maxProperties": 25,
             "title": "Answers"
           }
         },
@@ -711,6 +920,103 @@
             "type": "string",
             "title": "Disclaimer Key",
             "default": "analysis.non_diagnostic"
+          },
+          "indicator_level": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "minimal",
+                  "low",
+                  "moderate",
+                  "elevated"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Indicator Level"
+          },
+          "guided_level": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "attention",
+                  "elevated",
+                  "out_of_scope",
+                  "insufficient",
+                  "abstained"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guided Level"
+          },
+          "confidence_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence Score"
+          },
+          "distress_probability": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distress Probability"
+          },
+          "influenced_spans": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Influenced Spans"
+          },
+          "factors": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisFactor"
+            },
+            "type": "array",
+            "title": "Factors"
+          },
+          "guidance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalysisGuidance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model_info": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ai_enhanced": {
+            "type": "boolean",
+            "title": "Ai Enhanced",
+            "default": false
           }
         },
         "type": "object",
@@ -750,6 +1056,43 @@
         ],
         "title": "AssistantRequest"
       },
+      "Body_analyze_image_api_v1_analysis_image_post": {
+        "properties": {
+          "image": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "Image"
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "ar",
+              "en"
+            ],
+            "title": "Language",
+            "default": "ar"
+          }
+        },
+        "type": "object",
+        "required": [
+          "image"
+        ],
+        "title": "Body_analyze_image_api_v1_analysis_image_post"
+      },
+      "Body_analyze_voice_api_v1_analysis_voice_post": {
+        "properties": {
+          "audio": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "Audio"
+          }
+        },
+        "type": "object",
+        "required": [
+          "audio"
+        ],
+        "title": "Body_analyze_voice_api_v1_analysis_voice_post"
+      },
       "ChatTurn": {
         "properties": {
           "role": {
@@ -788,6 +1131,89 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "ImageAnalysisResponse": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "title": "Schema Version",
+            "default": "1.0"
+          },
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "no_signal"
+            ],
+            "title": "Status"
+          },
+          "image_info": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Image Info"
+          },
+          "facial_analysis": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Facial Analysis"
+          },
+          "ocr_analysis": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Ocr Analysis"
+          },
+          "text_analysis": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text Analysis"
+          },
+          "disclaimer": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Disclaimer"
+          },
+          "processing_ms": {
+            "type": "integer",
+            "title": "Processing Ms"
+          },
+          "guidance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalysisGuidance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ai_enhanced": {
+            "type": "boolean",
+            "title": "Ai Enhanced",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "status",
+          "image_info",
+          "facial_analysis",
+          "ocr_analysis",
+          "disclaimer",
+          "processing_ms"
+        ],
+        "title": "ImageAnalysisResponse"
+      },
       "LoginPayload": {
         "properties": {
           "email": {
@@ -811,6 +1237,62 @@
         ],
         "title": "LoginPayload"
       },
+      "ModelInfo": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "device": {
+            "type": "string",
+            "title": "Device"
+          },
+          "matched_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matched Tokens"
+          },
+          "trimodal_loaded": {
+            "type": "boolean",
+            "title": "Trimodal Loaded",
+            "default": false
+          },
+          "trimodal_text_head_prob": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trimodal Text Head Prob"
+          },
+          "trimodal_fusion_prob": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trimodal Fusion Prob"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "device"
+        ],
+        "title": "ModelInfo"
+      },
       "MultimodalRequest": {
         "properties": {
           "text": {
@@ -829,6 +1311,42 @@
             "pattern": "^(ar|en)$",
             "title": "Language",
             "default": "ar"
+          },
+          "visual_features": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array",
+                "maxItems": 512
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visual Features"
+          },
+          "acoustic_features": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array",
+                "maxItems": 512
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acoustic Features"
           }
         },
         "additionalProperties": false,
@@ -837,6 +1355,136 @@
           "modality"
         ],
         "title": "MultimodalRequest"
+      },
+      "MultimodalSynthesizeRequest": {
+        "properties": {
+          "modality": {
+            "type": "string",
+            "pattern": "^(textOnly|imageOnly|multimodal|triModal|textVoice|imageVoice|voiceOnly)$",
+            "title": "Modality"
+          },
+          "language": {
+            "type": "string",
+            "pattern": "^(ar|en)$",
+            "title": "Language",
+            "default": "ar"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 2500,
+            "title": "Text",
+            "default": ""
+          },
+          "text_result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text Result"
+          },
+          "image_result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Result"
+          },
+          "voice_result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voice Result"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "modality"
+        ],
+        "title": "MultimodalSynthesizeRequest"
+      },
+      "MultimodalSynthesizeResponse": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "title": "Schema Version",
+            "default": "1.0"
+          },
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "ai_enhanced": {
+            "type": "boolean",
+            "title": "Ai Enhanced",
+            "default": false
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "summaryAr": {
+            "type": "string",
+            "title": "Summaryar"
+          },
+          "summaryEn": {
+            "type": "string",
+            "title": "Summaryen"
+          },
+          "crossModalNoteAr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crossmodalnotear"
+          },
+          "crossModalNoteEn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crossmodalnoteen"
+          },
+          "recommendations": {
+            "items": {
+              "$ref": "#/components/schemas/RecommendationItem"
+            },
+            "type": "array",
+            "title": "Recommendations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "summary",
+          "summaryAr",
+          "summaryEn"
+        ],
+        "title": "MultimodalSynthesizeResponse"
       },
       "PasswordChangePayload": {
         "properties": {
@@ -888,6 +1536,34 @@
           "name"
         ],
         "title": "ProfilePayload"
+      },
+      "RecommendationItem": {
+        "properties": {
+          "titleAr": {
+            "type": "string",
+            "title": "Titlear"
+          },
+          "titleEn": {
+            "type": "string",
+            "title": "Titleen"
+          },
+          "textAr": {
+            "type": "string",
+            "title": "Textar"
+          },
+          "textEn": {
+            "type": "string",
+            "title": "Texten"
+          }
+        },
+        "type": "object",
+        "required": [
+          "titleAr",
+          "titleEn",
+          "textAr",
+          "textEn"
+        ],
+        "title": "RecommendationItem"
       },
       "RegisterPayload": {
         "properties": {
@@ -1028,6 +1704,292 @@
           "code"
         ],
         "title": "VerifyOtpPayload"
+      },
+      "VoiceAnalysisResponse": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "title": "Schema Version",
+            "default": "1.0"
+          },
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "uncertain",
+              "silent",
+              "too_short",
+              "out_of_scope",
+              "abstained",
+              "invalid"
+            ],
+            "title": "Status"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "margin": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Margin"
+          },
+          "probabilities": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probabilities"
+          },
+          "input_info": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VoiceInputInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VoiceQualityReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "features": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Features"
+          },
+          "speech_detection": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speech Detection"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": ""
+          },
+          "disclaimer": {
+            "$ref": "#/components/schemas/VoiceDisclaimer"
+          },
+          "model_info": {
+            "$ref": "#/components/schemas/VoiceModelInfo"
+          },
+          "guidance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalysisGuidance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ai_enhanced": {
+            "type": "boolean",
+            "title": "Ai Enhanced",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "status",
+          "disclaimer",
+          "model_info"
+        ],
+        "title": "VoiceAnalysisResponse"
+      },
+      "VoiceDisclaimer": {
+        "properties": {
+          "research_prototype": {
+            "type": "boolean",
+            "title": "Research Prototype",
+            "default": true
+          },
+          "label_source": {
+            "type": "string",
+            "title": "Label Source",
+            "default": "HuBERT pseudo-labels"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          },
+          "framing": {
+            "type": "string",
+            "title": "Framing"
+          }
+        },
+        "type": "object",
+        "required": [
+          "note",
+          "framing"
+        ],
+        "title": "VoiceDisclaimer"
+      },
+      "VoiceInputInfo": {
+        "properties": {
+          "orig_sr": {
+            "type": "integer",
+            "title": "Orig Sr"
+          },
+          "channels": {
+            "type": "integer",
+            "title": "Channels"
+          },
+          "duration_sec": {
+            "type": "number",
+            "title": "Duration Sec"
+          }
+        },
+        "type": "object",
+        "required": [
+          "orig_sr",
+          "channels",
+          "duration_sec"
+        ],
+        "title": "VoiceInputInfo"
+      },
+      "VoiceModelInfo": {
+        "properties": {
+          "model_version": {
+            "type": "string",
+            "title": "Model Version"
+          },
+          "backbone": {
+            "type": "string",
+            "title": "Backbone"
+          },
+          "device": {
+            "type": "string",
+            "title": "Device"
+          },
+          "classes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Classes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model_version",
+          "backbone",
+          "device"
+        ],
+        "title": "VoiceModelInfo"
+      },
+      "VoiceQualityReport": {
+        "properties": {
+          "duration_sec": {
+            "type": "number",
+            "title": "Duration Sec"
+          },
+          "rms_db": {
+            "type": "number",
+            "title": "Rms Db"
+          },
+          "peak": {
+            "type": "number",
+            "title": "Peak"
+          },
+          "clip_ratio": {
+            "type": "number",
+            "title": "Clip Ratio"
+          },
+          "dyn_range_db": {
+            "type": "number",
+            "title": "Dyn Range Db"
+          },
+          "silence_ratio": {
+            "type": "number",
+            "title": "Silence Ratio"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "duration_sec",
+          "rms_db",
+          "peak",
+          "clip_ratio",
+          "dyn_range_db",
+          "silence_ratio"
+        ],
+        "title": "VoiceQualityReport"
       }
     }
   }

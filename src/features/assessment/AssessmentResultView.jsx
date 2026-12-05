@@ -12,6 +12,7 @@ import {
   HelpCircle,
   BookOpen,
   HeartHandshake,
+  Sparkles,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -254,11 +255,17 @@ Notice: This is an educational awareness indicator based on AI, not a clinical d
                   />
                 </div>
                 <div>
-                  <div className="flex items-center gap-2 mb-1.5">
+                  <div className="flex flex-wrap items-center gap-2 mb-1.5">
                     <Badge variant={levelBadgeVariants[result.level]} size="md">
                       {levelBadgeText[result.level]}
                     </Badge>
                     <span className="text-xs text-text-muted">{t('assessment.results.exploratoryBadge')}</span>
+                    {result.aiEnhanced && (
+                      <Badge variant="primary" size="sm" className="gap-1">
+                        <Sparkles className="h-3 w-3" aria-hidden="true" />
+                        <span>{isAr ? 'مُحسَّن بالذكاء الاصطناعي' : 'AI-Enhanced'}</span>
+                      </Badge>
+                    )}
                   </div>
                   <h2 className="text-2xl sm:text-3xl font-black text-text-primary leading-snug">
                     {displayTitle}

@@ -9,7 +9,9 @@ build/
 out/
 __pycache__/
 .pytest_cache/
+.ruff_cache/
 .venv/
+venv/
 *.py[cod]
 api/data/
 *.sqlite3
@@ -56,9 +58,22 @@ test-results/
 Thumbs.db
 desktop.ini
 
-# Temporary files
+# Temporary files & test exports/uploads
 *.tmp
 *.temp
 *.local
 .tmp*
+amal-account-data.json
+uploads/
+tmp_audio/
+*.wav
+*.mp3
+*.m4a
+*.ogg
+*.flac
+*.webm
+
+# Redundant model archives & duplicate outer bundle
+aml-model-assets/*.zip
+colab_outputs-20261202T132502Z-1-001/arabic_text_cpu_bundle.joblib
 

@@ -1,0 +1,2 @@
+# Optional. Only needed for app.py (local demo). Not needed for inference.py or predict_cli.py.
+gradio>=5

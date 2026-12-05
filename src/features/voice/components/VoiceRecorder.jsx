@@ -1,8 +1,9 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { AlertCircle, ShieldAlert, Sparkles } from 'lucide-react';
+import { AlertCircle, ShieldAlert, Sparkles, Loader2 } from 'lucide-react';
 import { VoiceInput } from '@/components/ui/VoiceInput';
 import { VoiceWaveform } from './VoiceWaveform';
 import { AudioPreview } from './AudioPreview';
+import { convertBlobToWav } from '../utils/wavEncoder';
 import { useTranslation } from '@/context/LanguageContext';
 import { cn } from '@/lib/utils';
 
@@ -26,6 +27,7 @@ export function VoiceRecorder({
   audioUrl,
   duration = 0,
   onChange,
+  disabled = false,
   className,
 }) {
   const { t } = useTranslation();
@@ -35,7 +37,13 @@ export function VoiceRecorder({
   const [limitNotice, setLimitNotice] = useState(false);
   const [analyser, setAnalyser] = useState(null);
   const [liveLevel, setLiveLevel] = useState(undefined);
-  const activeLevel = status === 'recording' ? liveLevel : undefined;
+  const effectiveStatus =
+    status === 'recording' || status === 'requesting_permission' || status === 'encoding'
+      ? status
+      : audioUrl
+      ? 'recorded'
+      : 'idle';
+  const activeLevel = effectiveStatus === 'recording' ? liveLevel : undefined;
   useEffect(() => {
     if (!analyser || status !== 'recording') {
       return;
@@ -61,6 +69,8 @@ export function VoiceRecorder({
   const timerIntervalRef = useRef(null);
   const audioChunksRef = useRef([]);
   const startTimeRef = useRef(0);
+  const isBusyRef = useRef(false);
+  const isMountedRef = useRef(true);
 
   // Stop tracks and release microphone
   const cleanupStream = useCallback(() => {
@@ -98,6 +108,10 @@ export function VoiceRecorder({
 
   // Start recording
   const handleStartRecording = async () => {
+    if (disabled || isBusyRef.current || status === 'recording' || status === 'encoding') {
+      return;
+    }
+    isBusyRef.current = true;
     setErrorMessage(null);
     setLimitNotice(false);
 
@@ -107,6 +121,7 @@ export function VoiceRecorder({
       !navigator.mediaDevices.getUserMedia ||
       typeof window.MediaRecorder === 'undefined'
     ) {
+      isBusyRef.current = false;
       setErrorMessage(t('voice.errors.unsupported'));
       return;
     }
@@ -122,6 +137,12 @@ export function VoiceRecorder({
         },
       });
 
+      if (!isMountedRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        isBusyRef.current = false;
+        return;
+      }
+
       mediaStreamRef.current = stream;
 
       // Setup Web Audio API Analyser for real-time waveform
@@ -130,12 +151,12 @@ export function VoiceRecorder({
         if (AudioCtx) {
           const audioCtx = new AudioCtx();
           const source = audioCtx.createMediaStreamSource(stream);
-          const analyser = audioCtx.createAnalyser();
-          analyser.fftSize = 64;
-          source.connect(analyser);
+          const analyserNode = audioCtx.createAnalyser();
+          analyserNode.fftSize = 64;
+          source.connect(analyserNode);
 
           audioContextRef.current = audioCtx;
-          setAnalyser(analyser);
+          setAnalyser(analyserNode);
         }
       } catch {
         // AudioContext failure is non-fatal; visual fallback will run
@@ -161,28 +182,55 @@ export function VoiceRecorder({
         }
       };
 
-      recorder.onstop = () => {
+      recorder.onstop = async () => {
         cleanupStream();
+        mediaRecorderRef.current = null;
+
+        if (!isMountedRef.current) {
+          isBusyRef.current = false;
+          return;
+        }
 
         const recordedDuration = Math.round((Date.now() - startTimeRef.current) / 1000);
 
         if (recordedDuration < MIN_DURATION_SECONDS) {
           setErrorMessage(t('voice.errors.tooShort'));
           setStatus('idle');
+          isBusyRef.current = false;
           return;
         }
 
         const mime = recorder.mimeType || 'audio/webm';
-        const blob = new Blob(audioChunksRef.current, { type: mime });
+        const rawBlob = new Blob(audioChunksRef.current, { type: mime });
+        audioChunksRef.current = [];
 
-        // Revoke previous URL if any
-        if (audioUrl && audioUrl.startsWith('blob:')) {
-          URL.revokeObjectURL(audioUrl);
+        setStatus('encoding');
+        try {
+          const { wavBlob, durationSec } = await convertBlobToWav(rawBlob);
+          if (!isMountedRef.current) {
+            isBusyRef.current = false;
+            return;
+          }
+
+          if (audioUrl && audioUrl.startsWith('blob:')) {
+            URL.revokeObjectURL(audioUrl);
+          }
+
+          const finalDuration =
+            Number.isFinite(durationSec) && durationSec > 0
+              ? Math.round(durationSec)
+              : recordedDuration;
+          const newUrl = URL.createObjectURL(wavBlob);
+          onChange(wavBlob, newUrl, finalDuration);
+          setStatus('recorded');
+        } catch {
+          if (isMountedRef.current) {
+            setErrorMessage(t('voice.errors.encodingFailed'));
+            setStatus('idle');
+          }
+        } finally {
+          isBusyRef.current = false;
         }
-
-        const newUrl = URL.createObjectURL(blob);
-        onChange(blob, newUrl, recordedDuration);
-        setStatus('recorded');
       };
 
       recorder.start(250); // Collect slice every 250ms
@@ -201,6 +249,8 @@ export function VoiceRecorder({
       }, 250);
     } catch (err) {
       cleanupStream();
+      mediaRecorderRef.current = null;
+      isBusyRef.current = false;
       setStatus('idle');
       if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
         setErrorMessage(t('voice.errors.permissionDenied'));
@@ -214,6 +264,7 @@ export function VoiceRecorder({
 
   // Re-record action
   const handleReRecord = () => {
+    if (disabled) return;
     if (audioUrl && audioUrl.startsWith('blob:')) {
       URL.revokeObjectURL(audioUrl);
     }
@@ -225,6 +276,7 @@ export function VoiceRecorder({
 
   // Delete recording action
   const handleDelete = () => {
+    if (disabled) return;
     if (audioUrl && audioUrl.startsWith('blob:')) {
       URL.revokeObjectURL(audioUrl);
     }
@@ -234,27 +286,43 @@ export function VoiceRecorder({
     setLimitNotice(false);
   };
 
-  // Complete cleanup on unmount
+  // Complete cleanup on unmount (does not revoke parent-owned audioUrl)
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
       clearTimer();
-      cleanupStream();
-      if (audioUrl && audioUrl.startsWith('blob:')) {
-        URL.revokeObjectURL(audioUrl);
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        try {
+          mediaRecorderRef.current.onstop = null;
+          mediaRecorderRef.current.stop();
+        } catch {
+          // Safe ignore
+        }
+        mediaRecorderRef.current = null;
       }
+      cleanupStream();
+      isBusyRef.current = false;
     };
-  }, [clearTimer, cleanupStream, audioUrl]);
+  }, [clearTimer, cleanupStream]);
 
   return (
     <div className={cn('flex flex-col gap-4 w-full', className)}>
-      {/* Recording in progress or idle */}
-      {status !== 'recorded' ? (
+      {/* Recording in progress, encoding, or idle */}
+      {effectiveStatus === 'encoding' ? (
+        <div className="flex flex-col items-center justify-center p-8 rounded-[var(--radius-xl)] border border-surface-border bg-surface-card/60 space-y-3">
+          <Loader2 className="w-6 h-6 text-teal-600 animate-spin" aria-hidden="true" />
+          <span className="text-xs font-medium text-text-secondary">
+            {t('voice.preparingRecording')}
+          </span>
+        </div>
+      ) : effectiveStatus !== 'recorded' ? (
         <div className="flex flex-col items-center justify-center p-6 rounded-[var(--radius-xl)] border border-surface-border bg-surface-card/60 space-y-4">
           {/* Animated Waveform when recording */}
-          {status === 'recording' && (
+          {effectiveStatus === 'recording' && (
             <VoiceWaveform
               analyser={analyser}
-              isRecording={status === 'recording'}
+              isRecording={effectiveStatus === 'recording'}
             />
           )}
 
@@ -263,14 +331,15 @@ export function VoiceRecorder({
             demo={false}
             level={activeLevel}
             onListeningChange={(listening) => {
-              if (listening && status !== 'recording') {
+              if (disabled) return;
+              if (listening && effectiveStatus !== 'recording') {
                 handleStartRecording();
-              } else if (!listening && status === 'recording') {
+              } else if (!listening && effectiveStatus === 'recording') {
                 handleStopRecording();
               }
             }}
             onStop={() => {
-              if (status === 'recording') {
+              if (effectiveStatus === 'recording') {
                 handleStopRecording();
               }
             }}
@@ -290,6 +359,7 @@ export function VoiceRecorder({
           duration={duration}
           onReRecord={handleReRecord}
           onDelete={handleDelete}
+          disabled={disabled}
         />
       )}
 

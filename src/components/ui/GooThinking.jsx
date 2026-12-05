@@ -74,6 +74,8 @@ export function GooThinking({
   const phaseRef = useRef(initialPhase);
   const [currentText, setCurrentText] = useState(text || replies[0]);
 
+  const hasReplyPreview = interactive || autoCycle || Boolean(text) || initialPhase === 'answer';
+
   useEffect(() => {
     if (text) setCurrentText(text);
   }, [text]);
@@ -166,7 +168,8 @@ export function GooThinking({
           answerRef.current.textContent = nextContent;
           bubbleRef.current?.setAttribute('aria-label', nextContent);
 
-          const maxAvailableWidth = wrapRef.current.offsetWidth || 320;
+          const maxAvailableWidth =
+            wrapRef.current.parentElement?.clientWidth || wrapRef.current.offsetWidth || 320;
           const targetW = Math.max(160, Math.min(340, maxAvailableWidth));
           answerRef.current.style.width = `${targetW - 32}px`;
           const targetH = Math.max(48, answerRef.current.offsetHeight + 24);
@@ -265,7 +268,9 @@ export function GooThinking({
       });
 
       if (answerRef.current) {
-        answerRef.current.style.opacity = clamp(A.x, 0, 1).toFixed(3);
+        const alpha = clamp(A.x, 0, 1);
+        answerRef.current.style.setProperty('opacity', alpha.toFixed(3), 'important');
+        answerRef.current.style.visibility = alpha < 0.02 ? 'hidden' : 'visible';
         const yOffset = (1 - A.x) * 8;
         answerRef.current.style.transform = `translateY(${yOffset.toFixed(2)}px)`;
       }
@@ -348,18 +353,20 @@ export function GooThinking({
           />
         </div>
 
-        {/* Answer Text */}
-        <p
-          ref={answerRef}
-          className={cn(
-            'absolute top-[12px] m-0 text-[13.5px] sm:text-[14px] leading-[22px]',
-            'text-text-primary dark:text-[#f4effa] font-normal will-change-transform',
-            isRtl ? 'right-[16px] text-right' : 'left-[16px] text-left'
-          )}
-          style={{ opacity: 0 }}
-        >
-          {currentText}
-        </p>
+        {/* Answer Text (only rendered when reply preview mode is enabled) */}
+        {hasReplyPreview && (
+          <p
+            ref={answerRef}
+            className={cn(
+              'pointer-events-none absolute top-[12px] m-0 text-[13.5px] sm:text-[14px] leading-[22px]',
+              'text-text-primary dark:text-[#f4effa] font-normal will-change-transform',
+              isRtl ? 'right-[16px] text-right' : 'left-[16px] text-left'
+            )}
+            style={{ opacity: 0, visibility: 'hidden' }}
+          >
+            {currentText}
+          </p>
+        )}
       </div>
     </div>
   );

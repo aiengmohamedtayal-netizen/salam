@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Layers,
   HelpCircle,
+  Sparkles,
 } from 'lucide-react';
 import { Dialog } from '@/components/ui/Dialog';
 import { Badge } from '@/components/ui/Badge';
@@ -120,13 +121,37 @@ export function ClaimDetailModal({ claim, open, onClose }) {
         </div>
 
         {/* Factors & Explanation */}
-        <div className="space-y-1.5">
-          <h4 className="text-sm font-bold text-text-primary">
-            {isEn ? 'Factors Influencing Assessment & Classification:' : 'العوامل التي أثرت في التقييم والتصنيف:'}
-          </h4>
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-sm font-bold text-text-primary">
+              {isEn ? 'Factors Influencing Assessment & Classification:' : 'العوامل التي أثرت في التقييم والتصنيف:'}
+            </h4>
+            {claim.ai_enhanced && (
+              <Badge variant="primary" size="sm" className="gap-1 text-[11px]">
+                <Sparkles className="h-3 w-3" aria-hidden="true" />
+                <span>{isEn ? 'AI-Enhanced' : 'مُحسَّن بالذكاء الاصطناعي'}</span>
+              </Badge>
+            )}
+          </div>
           <p className="text-xs sm:text-sm text-text-secondary leading-relaxed p-3.5 rounded-xl bg-surface-muted/80 border border-surface-border">
             {explanation}
           </p>
+
+          {((isEn ? claim.verificationTipsEn : claim.verificationTips) || []).length > 0 && (
+            <div className="p-3.5 rounded-xl bg-teal-50/50 dark:bg-teal-950/25 border border-teal-200/80 dark:border-teal-800/50 space-y-1.5">
+              <span className="text-xs font-bold text-teal-900 dark:text-teal-200 block">
+                {isEn ? 'Suggested Independent Verification Steps:' : 'خطوات مقترحة للتحقق المستقل:'}
+              </span>
+              <ul className="space-y-1 text-xs text-text-secondary">
+                {(isEn ? claim.verificationTipsEn : claim.verificationTips).map((tip, tIdx) => (
+                  <li key={tIdx} className="flex items-start gap-1.5">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-teal-600 shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>{tip}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
 
         {/* Evidence & Sources */}

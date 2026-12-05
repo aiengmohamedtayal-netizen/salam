@@ -72,17 +72,17 @@ def test_assessment_route_requires_authenticated_user_and_csrf(client):
 
 def test_assessment_history_is_persisted_per_account_and_can_be_deleted(client):
     csrf = register_user(client, "first@example.com")
-    payload = {"text": "I have felt overwhelmed and isolated this week", "language": "en", "answers": {"sleep": "poor"}}
+    payload = {"text": "أشعر بالإرهاق والضغط المستمر ولا أستطيع النوم جيداً هذا الأسبوع", "language": "ar", "answers": {"q_sleep": "exhausted"}}
     analysis = client.post("/api/v1/analysis/text", json=payload, headers={"X-CSRF-Token": csrf})
-    assert analysis.status_code == 503
-    assert analysis.json()["error"]["code"] == "MODEL_UNAVAILABLE"
+    assert analysis.status_code == 200
+    assert analysis.json()["status"] == "ok"
 
     history = client.get("/api/v1/assessments")
     assert history.status_code == 200
     assert len(history.json()["assessments"]) == 1
     assert history.json()["assessments"][0]["text"] == payload["text"]
     assert history.json()["assessments"][0]["answers"] == payload["answers"]
-    assert history.json()["assessments"][0]["status"] == "model_unavailable"
+    assert history.json()["assessments"][0]["status"] == "ok"
 
     second_client_csrf = register_user(client, "second@example.com")
     assert second_client_csrf
@@ -197,3 +197,32 @@ def test_otp_dispatch_does_not_log_otp_or_email(client, monkeypatch, capsys, cap
     assert debug_code not in combined
     assert secret_otp not in combined
     assert target_email not in combined
+
+
+def test_send_otp_fails_closed_when_delivery_fails_or_unconfigured(client, monkeypatch):
+    monkeypatch.setattr("app.auth.send_otp_email", lambda *args, **kwargs: {"sent": False, "reason": "SMTP_NOT_CONFIGURED"})
+    unconfigured = client.post("/api/v1/auth/send-otp", json={"email": "fail1@example.com", "name": "Fail One"})
+    assert unconfigured.status_code == 503
+    assert unconfigured.json()["detail"]["code"] == "EMAIL_SERVICE_UNCONFIGURED"
+    with sqlite3.connect(settings.database_path) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM otp_verifications WHERE email = ?", ("fail1@example.com",)).fetchone()[0] == 0
+
+    monkeypatch.setattr("app.auth.send_otp_email", lambda *args, **kwargs: {"sent": False, "reason": "SMTPAuthenticationError"})
+    failed = client.post("/api/v1/auth/send-otp", json={"email": "fail2@example.com", "name": "Fail Two"})
+    assert failed.status_code == 503
+    assert failed.json()["detail"]["code"] == "EMAIL_DELIVERY_FAILED"
+    with sqlite3.connect(settings.database_path) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM otp_verifications WHERE email = ?", ("fail2@example.com",)).fetchone()[0] == 0
+
+
+def test_generate_otp_html_escapes_name_and_renders_ltr_digits():
+    from app.email_service import generate_otp_html
+
+    rendered = generate_otp_html("753170", "<script>alert(1)</script>")
+    assert "<script>" not in rendered
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in rendered
+    assert 'dir="ltr"' in rendered
+    for digit in "753170":
+        assert digit in rendered
+    assert "ينتهي الرمز خلال 10 دقائق" in rendered
+    assert "لا تشارك هذا الرمز" in rendered

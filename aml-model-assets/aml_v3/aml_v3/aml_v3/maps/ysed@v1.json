@@ -1,0 +1,14 @@
+{
+  "dataset_id": "ysed",
+  "version": "v1",
+  "status": "active",
+  "source": "Zenodo 15227219 (Derhem et al. 2025). Filename: emotion, sentence, repetition, gender, participant.",
+  "map": {
+    "neutral": "neutral",
+    "happy": "happy",
+    "sad": "sad",
+    "angry": "angry",
+    "fearful": "fearful"
+  },
+  "notes": "1:1. Filename emotion codes n1 neutral, f2 fearful, h3 happy, s4 sad, a5 angry."
+}

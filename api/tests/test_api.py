@@ -14,15 +14,26 @@ def test_health_is_available(client):
     assert response.json() == {"status": "ok"}
 
 
-def test_readiness_refuses_missing_model(client):
+def test_readiness_refuses_missing_model(client, monkeypatch):
+    monkeypatch.setattr("salam_nlp.assessment.service.get_assessment_service", lambda: None)
     response = client.get("/ready")
     assert response.status_code == 503
     assert response.json()["reason"] == "MODEL_ARTIFACT_UNAVAILABLE"
 
 
-def test_analysis_does_not_fabricate_a_prediction_without_model(client):
+def test_readiness_reports_ready_when_model_loaded(client):
+    response = client.get("/ready")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "ready"
+    assert body["models"]["text_assessment"] is True
+    assert body["device"] in ("cpu", "cuda")
+
+
+def test_analysis_does_not_fabricate_a_prediction_without_model(client, monkeypatch):
     from conftest import register_user
 
+    monkeypatch.setattr("salam_nlp.assessment.service.get_assessment_service", lambda: None)
     csrf = register_user(client)
     response = client.post(
         "/api/v1/analysis/text",
@@ -32,6 +43,109 @@ def test_analysis_does_not_fabricate_a_prediction_without_model(client):
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "MODEL_UNAVAILABLE"
     assert "أشعر بالضغط" not in response.text
+
+
+def test_analysis_runs_real_arabic_text_inference(client):
+    from conftest import register_user
+
+    csrf = register_user(client, "inference@example.com")
+    distress = client.post(
+        "/api/v1/analysis/text",
+        json={
+            "text": "بقالي فترة حاسس بضغط كبير جداً في الشغل ومبقتش أعرف أنام كويس. بصحى مهدود ومش قادر أركز، وبحس إني مخنوق وعايز أبعد عن الناس كلها.",
+            "language": "ar",
+            "answers": {"q_sleep": "exhausted", "q_energy": "low_energy", "q_social": "withdrawn"},
+        },
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert distress.status_code == 200, distress.text
+    d_body = distress.json()
+    assert d_body["status"] == "ok"
+    assert d_body["indicator_level"] in ("moderate", "elevated")
+    assert d_body["guided_level"] in ("attention", "elevated")
+    assert 0.5 < d_body["distress_probability"] <= 1.0
+    assert len(d_body["influenced_spans"]) > 0
+    assert len(d_body["factors"]) > 0
+    assert d_body["guidance"]["summary"]
+    assert d_body["model_info"]["name"] == "arabic-text-svc-calibrated"
+
+    balanced = client.post(
+        "/api/v1/analysis/text",
+        json={
+            "text": "اليوم كان جميل جدا وشعرت بالسعادة والهدوء والراحة مع عائلتي وأصدقائي والحمد لله",
+            "language": "ar",
+        },
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert balanced.status_code == 200, balanced.text
+    b_body = balanced.json()
+    assert b_body["status"] == "ok"
+    assert b_body["indicator_level"] in ("minimal", "low")
+    assert b_body["guided_level"] == "low"
+    assert 0.0 <= b_body["distress_probability"] < 0.5
+
+    english_oos = client.post(
+        "/api/v1/analysis/text",
+        json={"text": "I feel anxious and tired today because of work pressure.", "language": "en"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert english_oos.status_code == 200
+    assert english_oos.json()["status"] == "out_of_scope"
+
+
+def test_multimodal_endpoint_handles_text_features_and_raw_media_honestly(client):
+    from conftest import register_user
+
+    csrf = register_user(client, "mm@example.com")
+
+    # 1. Raw image-only without text or pre-extracted 49-d features is rejected honestly
+    raw_img = client.post(
+        "/api/v1/analysis/multimodal",
+        json={"text": "", "modality": "imageOnly", "language": "ar"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert raw_img.status_code == 422
+    assert raw_img.json()["error"]["code"] == "RAW_MEDIA_PREPROCESSING_UNAVAILABLE"
+
+    # 2. Text + image without raw image encoder processes text and reports unprocessed image honestly
+    text_plus_img = client.post(
+        "/api/v1/analysis/multimodal",
+        json={
+            "text": "أشعر بحزن شديد وإرهاق مستمر ولا أستطيع النوم منذ أسابيع",
+            "modality": "multimodal",
+            "language": "ar",
+        },
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert text_plus_img.status_code == 200, text_plus_img.text
+    mm_body = text_plus_img.json()
+    assert mm_body["status"] == "ok"
+    assert mm_body["analyzedModalities"] == ["text"]
+    assert mm_body["unprocessedModalities"] == ["image"]
+    assert mm_body["visualNote"]
+    assert len(mm_body["linguisticSignals"]) > 0
+
+    # 3. Pre-extracted 49-d visual & 1024-d acoustic feature sequences execute real PyTorch encoders
+    vis_seq = [[0.0] * 49 for _ in range(3)]
+    aco_seq = [[0.0] * 1024 for _ in range(3)]
+    feat_res = client.post(
+        "/api/v1/analysis/multimodal",
+        json={
+            "text": "أشعر بحزن شديد وإرهاق مستمر ولا أستطيع النوم",
+            "modality": "triModal",
+            "language": "en",
+            "visual_features": vis_seq,
+            "acoustic_features": aco_seq,
+        },
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert feat_res.status_code == 200, feat_res.text
+    f_body = feat_res.json()
+    assert f_body["analyzedModalities"] == ["text", "visual_features", "acoustic_features"]
+    assert f_body["unprocessedModalities"] == []
+    assert "visual_head_prob" in f_body["trimodalInfo"]["trimodal_outputs"]
+    assert "acoustic_head_prob" in f_body["trimodalInfo"]["trimodal_outputs"]
+    assert "fusion_prob" in f_body["trimodalInfo"]["trimodal_outputs"]
 
 
 def test_validation_errors_do_not_echo_input(client):
@@ -218,4 +332,81 @@ def test_awareness_generation_endpoints_proxy_and_sanitize(client, monkeypatch):
     assert len(myths) == 1
     assert myths[0]["myth"] == "خرافة"
     assert myths[0]["factEn"] == "Fact"
+
+
+def test_tips_generate_handles_think_tags_and_wrapped_json_objects(client, monkeypatch):
+    monkeypatch.setattr("app.main.settings.sovereign_api_key", "test-key-only")
+
+    async def fake_wrapped_with_think(*args, **kwargs):
+        return (
+            '<think>Considering [1, 2] and {"draft": "ignore"}</think>\n'
+            'Here is your JSON:\n'
+            '```json\n'
+            '{"tips": [{"title": "تنفس واعٍ", "iconName": "wind", "theme": "teal"}]}\n'
+            '```\n'
+            'Hope that helps!',
+            None,
+        )
+
+    monkeypatch.setattr("app.main._request_sovereign_completion", fake_wrapped_with_think)
+    res = client.post("/api/v1/tips/generate", json={"count": 1})
+    assert res.status_code == 200
+    tips = res.json()["tips"]
+    assert len(tips) == 1
+    assert tips[0]["title"] == "تنفس واعٍ"
+    assert tips[0]["iconName"] == "wind"
+    assert tips[0]["theme"] == "teal"
+
+
+def test_assistant_strips_think_tags_from_completion(client, monkeypatch):
+    monkeypatch.setattr("app.main.settings.sovereign_api_key", "test-key-only")
+
+    class FakeResponse:
+        status_code = 200
+
+        def json(self):
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "content": "<think>internal reasoning</think>\nأهلاً بك، أنا هنا للمساعدة."
+                        }
+                    }
+                ]
+            }
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def post(self, *args, **kwargs):
+            return FakeResponse()
+
+    monkeypatch.setattr("app.main.httpx.AsyncClient", FakeAsyncClient)
+    res = client.post("/api/v1/assistant/messages", json={"message": "مرحبا", "language": "ar"})
+    assert res.status_code == 200
+    assert res.json()["text"] == "أهلاً بك، أنا هنا للمساعدة."
+
+
+def test_tips_generate_repairs_trailing_commas_and_retries_once_on_parse_failure(client, monkeypatch):
+    monkeypatch.setattr("app.main.settings.sovereign_api_key", "test-key-only")
+    calls = {"n": 0}
+
+    async def flaky_then_trailing_comma(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return "incomplete reasoning prose without json", None
+        return '[{"title": "هدوء نفسي", "iconName": "wind", "theme": "teal",},]', None
+
+    monkeypatch.setattr("app.main._request_sovereign_completion", flaky_then_trailing_comma)
+    res = client.post("/api/v1/tips/generate", json={"count": 1})
+    assert res.status_code == 200
+    assert calls["n"] == 2
+    assert res.json()["tips"][0]["title"] == "هدوء نفسي"
 

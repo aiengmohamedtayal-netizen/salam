@@ -56,6 +56,7 @@ class VerificationResult:
     sources: list[dict]      # formatted for UI sources array
     disclaimer: str
     disclaimer_en: str
+    evidence_context: list[dict[str, Any]] | None = None
 
 
 _CONFIDENCE_MAP_AR = {
@@ -285,6 +286,18 @@ class ClaimVerifier:
                         "statusEn": "Available for review",
                     })
 
+        evidence_context = [
+            {
+                "id": cand["ev"]["id"],
+                "source": cand["ev"]["source"],
+                "text": cand["ev"]["text"],
+                "sim": round(cand["sim"], 4),
+                "entail": round(cand["entail"], 4),
+                "contra": round(cand["contra"], 4),
+            }
+            for cand in [selected] + [c for c in evaluated_candidates if c != selected]
+        ]
+
         return VerificationResult(
             api_status=api_status,
             status=status,
@@ -298,4 +311,5 @@ class ClaimVerifier:
             sources=sources,
             disclaimer=DISCLAIMER_AR,
             disclaimer_en=DISCLAIMER_EN,
+            evidence_context=evidence_context,
         )
