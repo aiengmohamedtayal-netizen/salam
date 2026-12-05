@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/assets/banner.svg" alt="AMAL — Multimodal Arabic AI Platform" width="100%"/>
+
 # 🌿 أمل — AMAL
 
 ### Arabic AI-Powered Mental Health Awareness Platform
@@ -32,40 +34,39 @@
 
 ## 🏗️ معمارية النظام — System Architecture
 
+<img src="docs/assets/architecture.svg" alt="AMAL System Architecture" width="100%"/>
+
+### End-to-End Inference Pipeline
+
 ```mermaid
-flowchart LR
-    U["User — المتصفح"] --> FE
-
-    subgraph FE["Frontend — React 19 + Vite"]
-        UI["RTL Arabic UI<br/>Assessment · Voice · Image · Radar · Assistant"]
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#6D28D9', 'primaryTextColor': '#ffffff', 'primaryBorderColor': '#4C1D95', 'lineColor': '#7C3AED', 'secondaryColor': '#0E7490', 'tertiaryColor': '#1E293B'}}}%%
+graph TD
+    subgraph IN["User Inputs"]
+        T["Arabic Text"]
+        A["Audio / Voice"]
+        I["Image / Face"]
+        C["News / Claims"]
     end
-
-    subgraph BE["Backend — FastAPI (api/)"]
-        API["REST API + Auth<br/>OTP · Google OAuth · Sessions"]
-        TXT["Text Engine<br/>MARBERTv2 / Tri-Modal"]
-        VOI["Voice Engine<br/>Whisper-Small Emotion"]
-        IMG["Image Engine<br/>YuNet + ViT FER + EasyOCR"]
-        RAD["Rumor Radar<br/>e5-small + mDeBERTa XNLI"]
-        AST["Sovereign Assistant<br/>LLM via API Key"]
-    end
-
-    subgraph ASSETS["AI Assets"]
-        LFS["aml-model-assets/<br/>model.pt — Git LFS"]
-        COLAB["colab_outputs/<br/>Text + Tri-Modal bundles"]
-        CACHE["api/.cache/<br/>HF models — auto-downloaded"]
-    end
-
-    FE -->|"/api proxy"| API
-    API --> TXT & VOI & IMG & RAD & AST
-    TXT -. loads .-> COLAB
-    VOI -. loads .-> LFS
-    IMG -. loads .-> CACHE
-    RAD -. loads .-> CACHE
+    GW["FastAPI Gateway<br/>Auth · Validation · Routing"]
+    T --> GW
+    A --> GW
+    I --> GW
+    C --> GW
+    GW --> TM["Text Engine<br/>MARBERTv2 / Tri-Modal"]
+    GW --> VM["Voice Engine<br/>Whisper-Small"]
+    GW --> IM["Image Engine<br/>YuNet + ViT FER + EasyOCR"]
+    GW --> RM["Rumor Radar<br/>e5-small + mDeBERTa XNLI"]
+    TM --> OUT["Unified Awareness Insights<br/>Explainable · Non-diagnostic"]
+    VM --> OUT
+    IM --> OUT
+    RM --> OUT
 ```
 
 ---
 
 ## ⚡ ابدأ من هنا — Team Quickstart
+
+<img src="docs/assets/setup-flow.svg" alt="AMAL Setup Flow — Clone, First Run, Env Keys, Daily Launch" width="100%"/>
 
 ### Step 1 — Clone with Git LFS (⚠️ Crucial)
 
@@ -77,8 +78,11 @@ git clone https://github.com/aiengmohamedtayal-netizen/salam.git
 cd salam
 ```
 
-> 🚫 **Do NOT use "Download ZIP"** — Git LFS files do not download completely in a ZIP.
-> Already cloned without LFS? Run this inside the project folder: `git lfs pull`
+> [!IMPORTANT]
+> 🚫 **Do NOT use "Download ZIP"** — Git LFS files do not download completely in a ZIP, and the 337 MB voice model will arrive as a tiny pointer file instead of the real weights.
+>
+> [!TIP]
+> Already cloned without Git LFS? Run this inside the project folder: `git lfs pull`
 
 ### Step 2 — First-Time Setup: `start(first).bat`
 
@@ -102,6 +106,7 @@ The repository is **public**, so the real `api/.env` is never committed. **Core 
 | | **OTP verification emails:** `AMAL_SMTP_USER` + `AMAL_SMTP_PASSWORD` |
 | | **Google login (optional):** `AMAL_GOOGLE_CLIENT_ID` + `AMAL_GOOGLE_CLIENT_SECRET` |
 
+> [!NOTE]
 > 🔒 Never commit a real `.env` file. Keys are shared with the team in a private message — paste them into your local `api/.env` only.
 
 ### Step 4 — Daily Startup: `start.bat`
@@ -129,6 +134,21 @@ Full manual setup (venv, installs, env files) is in the detailed team guide belo
 
 </details>
 
+
+### First Run vs. Daily Run
+
+```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#2563EB', 'primaryTextColor': '#ffffff', 'primaryBorderColor': '#1D4ED8', 'lineColor': '#38BDF8', 'secondaryColor': '#059669', 'tertiaryColor': '#1E293B'}}}%%
+flowchart LR
+    subgraph FIRST["First Run — start(first).bat (once)"]
+        F1["Create .env files"] --> F2["Install pip + npm dependencies"] --> F3["Cache HF models<br/>EasyOCR · ViT · YuNet · Radar"] --> F4["Start servers"]
+    end
+    subgraph DAILY["Daily — start.bat"]
+        D1["Start servers instantly"]
+    end
+    FIRST --> DAILY
+```
+
 > **Note:** Sample voice files (`.wav`) are not included in the repo — test voice analysis by recording or uploading any audio from the Voice page in the app.
 
 ---
@@ -140,6 +160,8 @@ Full manual setup (venv, installs, env files) is in the detailed team guide belo
 تتضمن صفحة الحساب إعدادات الملف الشخصي والمظهر واللغة وكلمة المرور وتصدير سجل التقييمات أو حذفه. تسجيل الدخول عبر Google يستخدم OAuth من الخادم ويتطلب إعداد بيانات العميل في `api/.env`؛ راجع [تعليمات إعداد Google OAuth](api/README.md#environment).
 
 واجهة أمامية إنتاجية كاملة لنظام التوعية بالصحة النفسية والاستكشاف المبكر للمؤشرات اللغوية العربية، مع التركيز على اللهجة المصرية واللغة العربية الفصحى، مدعومة بالذكاء الاصطناعي المفسَّر (Explainable AI).
+
+---
 
 ---
 
@@ -206,7 +228,7 @@ salam-app/
     │   ├── assessment/          # جلسة التقييم الأولي وتحليل النصوص
     │   ├── assistant/           # المساعد الذكي الجانبي (يتصل عبر الخادم الخلفي فقط)
     │   ├── auth/                # تسجيل الدخول، إنشاء الحساب، والتحقق عبر OTP / Google
-    │   ├── awareness/          # دليل التوعية النفسية والمفاهيم المغلوطة
+    │   ├── awareness/           # دليل التوعية النفسية والمفاهيم المغلوطة
     │   ├── multimodal/          # صفحة التحليل متعدد الوسائط
     │   ├── privacy/             # سياسة الخصوصية وسجل البيانات المرتبط بالحساب
     │   ├── rumor-radar/         # رادار التحقق من الشائعات والادعاءات (Radar NLP)
@@ -330,6 +352,7 @@ npm run build
 ```bash
 npm run preview
 ```
+
 
 ---
 
