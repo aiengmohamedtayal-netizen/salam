@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="250" viewBox="0 0 1200 250" role="img" aria-label="AMAL setup flow">
+  <defs>
+    <linearGradient id="s1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7C3AED"/><stop offset="1" stop-color="#4F46E5"/></linearGradient>
+    <linearGradient id="s2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2563EB"/><stop offset="1" stop-color="#0891B2"/></linearGradient>
+    <linearGradient id="s3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#B45309"/><stop offset="1" stop-color="#D97706"/></linearGradient>
+    <linearGradient id="s4" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#059669"/><stop offset="1" stop-color="#0D9488"/></linearGradient>
+  </defs>
+  <rect width="1200" height="250" fill="#0B1120"/>
+  <g font-family="Segoe UI, Arial, sans-serif">
+    <rect x="30" y="45" width="255" height="160" rx="16" fill="url(#s1)"/>
+    <text x="157" y="92" text-anchor="middle" font-size="30" font-weight="800" fill="#FFFFFF">1</text>
+    <text x="157" y="122" text-anchor="middle" font-size="18" font-weight="700" fill="#FFFFFF">CLONE — Git LFS</text>
+    <text x="157" y="150" text-anchor="middle" font-size="14" fill="#EDE9FE">git lfs install, then git clone</text>
+    <text x="157" y="174" text-anchor="middle" font-size="14" font-weight="700" fill="#FDE68A">NEVER Download ZIP</text>
+
+    <polygon points="297,110 321,125 297,140" fill="#64748B"/>
+
+    <rect x="333" y="45" width="255" height="160" rx="16" fill="url(#s2)"/>
+    <text x="460" y="92" text-anchor="middle" font-size="30" font-weight="800" fill="#FFFFFF">2</text>
+    <text x="460" y="122" text-anchor="middle" font-size="18" font-weight="700" fill="#FFFFFF">FIRST RUN SETUP</text>
+    <text x="460" y="150" text-anchor="middle" font-size="14" fill="#E0F2FE">start(first).bat</text>
+    <text x="460" y="174" text-anchor="middle" font-size="14" fill="#E0F2FE">.env + deps + model caching</text>
+
+    <polygon points="600,110 624,125 600,140" fill="#64748B"/>
+
+    <rect x="636" y="45" width="255" height="160" rx="16" fill="url(#s3)"/>
+    <text x="763" y="92" text-anchor="middle" font-size="30" font-weight="800" fill="#FFFFFF">3</text>
+    <text x="763" y="122" text-anchor="middle" font-size="18" font-weight="700" fill="#FFFFFF">ENV KEYS</text>
+    <text x="763" y="150" text-anchor="middle" font-size="14" fill="#FEF3C7">api/.env — core works keyless</text>
+    <text x="763" y="174" text-anchor="middle" font-size="14" fill="#FEF3C7">Assistant · OTP · Google</text>
+
+    <polygon points="903,110 927,125 903,140" fill="#64748B"/>
+
+    <rect x="939" y="45" width="255" height="160" rx="16" fill="url(#s4)"/>
+    <text x="1066" y="92" text-anchor="middle" font-size="30" font-weight="800" fill="#FFFFFF">4</text>
+    <text x="1066" y="122" text-anchor="middle" font-size="18" font-weight="700" fill="#FFFFFF">DAILY LAUNCH</text>
+    <text x="1066" y="150" text-anchor="middle" font-size="14" fill="#D1FAE5">start.bat</text>
+    <text x="1066" y="174" text-anchor="middle" font-size="14" fill="#D1FAE5">servers up instantly</text>
+  </g>
+</svg>
