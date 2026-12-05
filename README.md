@@ -1,20 +1,75 @@
-# أمل (Amal) — منظومة الوعي النفسي الذكي باللغة العربية
+<div align="center">
 
-**أمل** منظومة توعية بالصحة النفسية باللغة العربية (بتركيز على اللهجة المصرية والفصحى)، مبنية بمحركات ذكاء اصطناعي مفسَّرة (Explainable AI). المنظومة بتقدّم:
+# 🌿 أمل — AMAL
 
-- **تقييم وتحليل نصي** للمؤشرات اللغوية من كتابة المستخدم
-- **تحليل صوتي** للمشاعر من التسجيلات الصوتية
-- **تحليل صور** وتعبيرات وجه
-- **رادار شائعات** للتحقق من الادعاءات الصحية النفسية المنتشرة
-- **مساعد ذكي** ومحتوى توعوي — وكل النتائج بلغة توعوية مسؤولة، **ليست تشخيصًا طبيًا**
+### Arabic AI-Powered Mental Health Awareness Platform
+### منظومة الوعي النفسي الذكي باللغة العربية — تقييم نصي وصوتي ومرئي ورادار تحقق من الشائعات
+
+[![Python](https://img.shields.io/badge/Python-3.11--3.13-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Node.js](https://img.shields.io/badge/Node.js-20%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![Git LFS](https://img.shields.io/badge/Git%20LFS-337MB%20Voice%20Model-F05033?logo=git&logoColor=white)](https://git-lfs.com/)
+[![AI Powered](https://img.shields.io/badge/AI-Powered%20%7C%20Explainable-7C3AED)]()
+
+</div>
 
 ---
 
-## ⚡ ابدأ من هنا — تشغيل المشروع في 3 خطوات (للفريق)
+## 🌟 نظرة عامة — Overview
 
-### الخطوة 1: حمّل المشروع بـ Git LFS — مش ZIP
+**أمل (AMAL)** is a production Arabic mental-health **awareness** platform (Egyptian dialect + Modern Standard Arabic) powered by explainable, multimodal AI. It analyzes language, voice, and facial signals to surface *early awareness indicators* — responsibly worded, never as a medical diagnosis.
 
-المشروع فيه ملف أوزان كبير (`model.pt` بحجم 337 MB) مرفوع عبر **Git LFS**، فالتحميل الصحيح يكون بالاستنساخ:
+| القدرة — Capability | الوصف — What it does | التقنية — Engine |
+| --- | --- | --- |
+| 📝 **Arabic Text Evaluation** | تحليل المؤشرات اللغوية من كتابة المستخدم | MARBERTv2 / Tri-Modal bundle |
+| 🎙️ **Voice Emotion & Speech Analysis** | تحليل المشاعر من التسجيلات الصوتية | Whisper-Small emotion model (`model.pt`, 337 MB via Git LFS) |
+| 🖼️ **Facial & Image Analysis** | تحليل تعبيرات الوجه من الصور | YuNet + ViT FER + EasyOCR (ar/en) |
+| 📡 **Rumor & Fact-Checking Radar** | التحقق من الادعاءات الصحية النفسية المنتشرة | Radar NLP — multilingual-e5-small + mDeBERTa-v3 XNLI |
+| 🤖 **Sovereign AI Assistant** | مساعد ذكي وتوليد مقالات ونصائح توعوية | LLM via `AMAL_SOVEREIGN_API_KEY` |
+
+---
+
+## 🏗️ معمارية النظام — System Architecture
+
+```mermaid
+flowchart LR
+    U["User — المتصفح"] --> FE
+
+    subgraph FE["Frontend — React 19 + Vite"]
+        UI["RTL Arabic UI<br/>Assessment · Voice · Image · Radar · Assistant"]
+    end
+
+    subgraph BE["Backend — FastAPI (api/)"]
+        API["REST API + Auth<br/>OTP · Google OAuth · Sessions"]
+        TXT["Text Engine<br/>MARBERTv2 / Tri-Modal"]
+        VOI["Voice Engine<br/>Whisper-Small Emotion"]
+        IMG["Image Engine<br/>YuNet + ViT FER + EasyOCR"]
+        RAD["Rumor Radar<br/>e5-small + mDeBERTa XNLI"]
+        AST["Sovereign Assistant<br/>LLM via API Key"]
+    end
+
+    subgraph ASSETS["AI Assets"]
+        LFS["aml-model-assets/<br/>model.pt — Git LFS"]
+        COLAB["colab_outputs/<br/>Text + Tri-Modal bundles"]
+        CACHE["api/.cache/<br/>HF models — auto-downloaded"]
+    end
+
+    FE -->|"/api proxy"| API
+    API --> TXT & VOI & IMG & RAD & AST
+    TXT -. loads .-> COLAB
+    VOI -. loads .-> LFS
+    IMG -. loads .-> CACHE
+    RAD -. loads .-> CACHE
+```
+
+---
+
+## ⚡ ابدأ من هنا — Team Quickstart
+
+### Step 1 — Clone with Git LFS (⚠️ Crucial)
+
+The voice model (`model.pt`, **337 MB**) is stored with **Git LFS**. You **must** install Git LFS *before* cloning, otherwise you will only get a tiny pointer file instead of the real model:
 
 ```bash
 git lfs install
@@ -22,37 +77,59 @@ git clone https://github.com/aiengmohamedtayal-netizen/salam.git
 cd salam
 ```
 
-> ⚠️ **ممنوع استخدام Download ZIP** من صفحة GitHub — ملفات Git LFS مش هتنزل كاملة وهتلاقي ملفات ناقصة/مؤشرات بدل الأوزان الحقيقية.
-> ولو استنسخت قبل ما تثبّت Git LFS، شغّل وانت داخل مجلد `salam`: `git lfs pull`
+> 🚫 **Do NOT use "Download ZIP"** — Git LFS files do not download completely in a ZIP.
+> Already cloned without LFS? Run this inside the project folder: `git lfs pull`
 
-### الخطوة 2: أول تشغيل — `start(first).bat`
+### Step 2 — First-Time Setup: `start(first).bat`
 
-شغّل **`start(first).bat`** (نقر مزدوج، على Windows). هو بيعمل كل حاجة تلقائيًا: إنشاء ملفات البيئة (`api/.env` و`.env.local`)، تثبيت حزم Python وnpm، وتشغيل الخوادم وفتح المتصفح.
+Double-click **`start(first).bat`** (Windows). It automatically:
 
-> ⏳ أول تشغيل بياخد وقت أطول **مرة واحدة بس** — بيتم فيه تنزيل نماذج الصور ورادار الشائعات (EasyOCR وViT وYuNet ونماذج Radar) من Hugging Face وحفظها في الكاش المحلي.
+1. Verifies Python & Node.js are installed
+2. Creates the environment files (`api/.env` + `.env.local`) from the examples
+3. Creates a Python virtualenv and installs backend deps (`pip install -r api/requirements.txt`)
+4. Installs frontend deps (`npm install`)
+5. Starts both servers and opens the browser
 
-### الخطوة 3: التشغيل اليومي — `start.bat`
+> ⏳ The first run takes longer **once** — EasyOCR, ViT, YuNet, and the Radar models are downloaded from Hugging Face and cached locally.
 
-بعد أول مرة، شغّل **`start.bat`** على طول — بيقوم بالخوادم فورًا من غير إعادة تنزيل.
+### Step 3 — Environment Variables (`api/.env`)
 
-| | الرابط |
+The repository is **public**, so the real `api/.env` is never committed. **Core features work out-of-the-box with no keys:**
+
+| ✅ Works without keys | 🔑 Requires keys (shared privately by the team lead) |
 | --- | --- |
-| الواجهة | `http://localhost:5173` |
-| الـ API + التوثيق | `http://127.0.0.1:8000` — التوثيق على `/docs` |
+| Text evaluation · Voice analysis · Image analysis · Rumor Radar · Standard login | **AI Assistant + article/tip generation:** `AMAL_SOVEREIGN_API_KEY` |
+| | **OTP verification emails:** `AMAL_SMTP_USER` + `AMAL_SMTP_PASSWORD` |
+| | **Google login (optional):** `AMAL_GOOGLE_CLIENT_ID` + `AMAL_GOOGLE_CLIENT_SECRET` |
 
-### 🔑 المفاتيح (API Keys) — باختصار
+> 🔒 Never commit a real `.env` file. Keys are shared with the team in a private message — paste them into your local `api/.env` only.
 
-المستودع **عام (Public)** فملف `api/.env` الحقيقي مش مرفوع. الوظائف الأساسية بتشتغل من غير أي مفاتيح:
+### Step 4 — Daily Startup: `start.bat`
 
-| بيشتغل من غير مفاتيح ✅ | محتاج مفاتيح في `api/.env` 🔑 |
+After the first setup, just run **`start.bat`** — both servers start immediately, no downloads.
+
+| | URL |
 | --- | --- |
-| التقييم النصي، تحليل الصوت، تحليل الصور، رادار الشائعات، تسجيل الدخول العادي | **المساعد الذكي وتوليد المقالات والنصائح:** `AMAL_SOVEREIGN_API_KEY` |
-| | **إيميلات رموز التحقق OTP:** ‏`AMAL_SMTP_USER` + `AMAL_SMTP_PASSWORD` |
-| | **تسجيل الدخول بـ Google (اختياري):** `AMAL_GOOGLE_CLIENT_ID` + `AMAL_GOOGLE_CLIENT_SECRET` |
+| Frontend | `http://localhost:5173` |
+| API + Docs | `http://127.0.0.1:8000` · docs at `/docs` |
 
-المفاتيح بتتشارك مع الفريق في رسالة خاصة — حطها في `api/.env` عندك، **وممنوع رفع أي `.env` حقيقي على المستودع أبدًا**. التفاصيل الكاملة في قسم [إعداد ملفات البيئة](#4-إعداد-ملفات-البيئة-env) تحت.
+<details>
+<summary>🛠️ Manual startup (without the .bat files)</summary>
 
-> **ملحوظة:** عينات الصوت التجريبية (.wav) مش مرفوعة في المستودع — جرّب الصوت بتسجيل أو رفع أي ملف من الموقع نفسه.
+```bash
+# Terminal 1 — Backend (from the api/ folder)
+cd api
+uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+
+# Terminal 2 — Frontend (from the repo root)
+npm run dev
+```
+
+Full manual setup (venv, installs, env files) is in the detailed team guide below.
+
+</details>
+
+> **Note:** Sample voice files (`.wav`) are not included in the repo — test voice analysis by recording or uploading any audio from the Voice page in the app.
 
 ---
 
@@ -129,7 +206,7 @@ salam-app/
     │   ├── assessment/          # جلسة التقييم الأولي وتحليل النصوص
     │   ├── assistant/           # المساعد الذكي الجانبي (يتصل عبر الخادم الخلفي فقط)
     │   ├── auth/                # تسجيل الدخول، إنشاء الحساب، والتحقق عبر OTP / Google
-    │   ├── awareness/           # دليل التوعية النفسية والمفاهيم المغلوطة
+    │   ├── awareness/          # دليل التوعية النفسية والمفاهيم المغلوطة
     │   ├── multimodal/          # صفحة التحليل متعدد الوسائط
     │   ├── privacy/             # سياسة الخصوصية وسجل البيانات المرتبط بالحساب
     │   ├── rumor-radar/         # رادار التحقق من الشائعات والادعاءات (Radar NLP)
