@@ -1,4 +1,4 @@
-import { Type, Image as ImageIcon, Layers, Sparkles, Mic } from 'lucide-react';
+import { Type, Image as ImageIcon, Layers, Sparkles, Mic, Video } from 'lucide-react';
 import { useTranslation } from '@/context/LanguageContext';
 import { cn } from '@/lib/utils';
 
@@ -66,6 +66,42 @@ export function ModalityBadge({ modality = 'empty', className }) {
     },
     triModal: {
       label: t('multimodal.modalities.triModal'),
+      icon: Sparkles,
+      color: 'bg-indigo-500/15 text-indigo-800 border-indigo-500/40 ring-1 ring-indigo-500/20',
+      dot: 'bg-indigo-600 animate-pulse',
+    },
+    videoOnly: {
+      label: t('multimodal.modalities.videoOnly'),
+      icon: Video,
+      color: 'bg-purple-500/10 text-purple-700 border-purple-500/30',
+      dot: 'bg-purple-500',
+    },
+    textVideo: {
+      label: t('multimodal.modalities.textVideo'),
+      icon: Video,
+      color: 'bg-purple-500/15 text-purple-800 border-purple-500/40 ring-1 ring-purple-500/20',
+      dot: 'bg-purple-600 animate-pulse',
+    },
+    imageVideo: {
+      label: t('multimodal.modalities.imageVideo'),
+      icon: Layers,
+      color: 'bg-indigo-500/15 text-indigo-800 border-indigo-500/40 ring-1 ring-indigo-500/20',
+      dot: 'bg-indigo-600 animate-pulse',
+    },
+    voiceVideo: {
+      label: t('multimodal.modalities.voiceVideo'),
+      icon: Layers,
+      color: 'bg-emerald-500/15 text-emerald-800 border-emerald-500/40 ring-1 ring-emerald-500/20',
+      dot: 'bg-emerald-600 animate-pulse',
+    },
+    videoMultimodal: {
+      label: t('multimodal.modalities.videoMultimodal'),
+      icon: Sparkles,
+      color: 'bg-indigo-500/15 text-indigo-800 border-indigo-500/40 ring-1 ring-indigo-500/20',
+      dot: 'bg-indigo-600 animate-pulse',
+    },
+    quadModal: {
+      label: t('multimodal.modalities.quadModal'),
       icon: Sparkles,
       color: 'bg-indigo-500/15 text-indigo-800 border-indigo-500/40 ring-1 ring-indigo-500/20',
       dot: 'bg-indigo-600 animate-pulse',

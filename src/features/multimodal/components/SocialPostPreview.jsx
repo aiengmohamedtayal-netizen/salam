@@ -26,9 +26,17 @@ function formatTime(seconds) {
  * @param {number} [props.audioDuration]
  * @param {string} [props.className]
  */
-export function SocialPostPreview({ text, imageUrl, audioUrl, audioDuration = 0, className }) {
+export function SocialPostPreview({
+  text,
+  imageUrl,
+  audioUrl,
+  audioDuration = 0,
+  videoUrl,
+  className,
+}) {
   const { t } = useTranslation();
-  const hasContent = (text && text.trim().length > 0) || Boolean(imageUrl) || Boolean(audioUrl);
+  const hasContent =
+    (text && text.trim().length > 0) || Boolean(imageUrl) || Boolean(audioUrl) || Boolean(videoUrl);
 
   const audioRef = useRef(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -106,11 +114,23 @@ export function SocialPostPreview({ text, imageUrl, audioUrl, audioDuration = 0,
           <p className="text-sm text-text-primary whitespace-pre-wrap leading-relaxed">
             {text}
           </p>
-        ) : !imageUrl && !audioUrl ? (
+        ) : !imageUrl && !audioUrl && !videoUrl ? (
           <div className="py-8 text-center text-xs text-text-muted italic px-4 border border-dashed border-surface-border rounded-[var(--radius-lg)]">
             {t('multimodal.previewEmpty')}
           </div>
         ) : null}
+
+        {/* Attached Video */}
+        {videoUrl && (
+          <div className="rounded-[var(--radius-lg)] overflow-hidden border border-surface-border bg-black/90 max-h-72 flex items-center justify-center">
+            <video
+              src={videoUrl}
+              controls
+              preload="metadata"
+              className="w-full max-h-72 object-contain"
+            />
+          </div>
+        )}
 
         {/* Attached Image */}
         {imageUrl && (

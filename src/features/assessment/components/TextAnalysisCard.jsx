@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Sparkles,
@@ -25,7 +25,7 @@ import { fadeUp, safeMotion } from '@/lib/motion';
 import { useTranslation } from '@/context/LanguageContext';
 
 // API boundary keeps provider details and credentials out of the browser UI.
-import { analyzeText } from '@/services/amalApi';
+import { analyzeText, isAbortError } from '@/services/amalApi';
 
 /**
  * TextAnalysisCard Component
@@ -40,6 +40,9 @@ export function TextAnalysisCard({ className, onComplete }) {
   const [analysisResult, setAnalysisResult] = useState(null);
   const [clientError, setClientError] = useState('');
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const abortControllerRef = useRef(null);
+
+  useEffect(() => () => abortControllerRef.current?.abort(), []);
 
   useEffect(() => {
     if (!isLoading) return;
@@ -98,6 +101,10 @@ export function TextAnalysisCard({ className, onComplete }) {
       return;
     }
 
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setClientError('');
     setElapsedSeconds(0);
     setIsLoading(true);
@@ -105,12 +112,13 @@ export function TextAnalysisCard({ className, onComplete }) {
 
     try {
       // The API saves submitted assessments to the signed-in user's history.
-      const result = await analyzeText(inputText, language);
+      const result = await analyzeText(inputText, language, { signal: controller.signal });
       setAnalysisResult(result);
       if (typeof onComplete === 'function') {
         onComplete(result);
       }
     } catch (error) {
+      if (isAbortError(error)) return;
       const message = error?.code === 'MODEL_UNAVAILABLE' || error?.code === 'MODEL_INFERENCE_FAILED'
         ? t('assessment.directAnalysis.modelError')
         : error?.code === 'TEXT_TOO_LONG'
@@ -118,11 +126,15 @@ export function TextAnalysisCard({ className, onComplete }) {
         : t('assessment.directAnalysis.serviceError');
       setClientError(message);
     } finally {
-      setIsLoading(false);
+      if (abortControllerRef.current === controller) {
+        setIsLoading(false);
+      }
     }
   };
 
   const handleReset = () => {
+    abortControllerRef.current?.abort();
+    setIsLoading(false);
     setInputText('');
     setAnalysisResult(null);
     setClientError('');

@@ -1,6 +1,7 @@
 import { useLocation } from 'react-router-dom';
 import { Alert } from '@/components/ui/Alert';
 import { useTranslation } from '@/context/LanguageContext';
+import { buildApiUrl } from '@/services/amalApi';
 
 const GOOGLE_ERROR_KEYS = {
   GOOGLE_CANCELLED: 'googleErrors.cancelled',
@@ -28,7 +29,7 @@ export function GoogleAuthButton() {
   const errorCode = new URLSearchParams(location.search).get('auth_error');
 
   const nextPath = `/${language}/assessment`;
-  const startUrl = `/api/v1/auth/google/start?${new URLSearchParams({ next: nextPath, form: location.pathname })}`;
+  const startUrl = buildApiUrl(`/api/v1/auth/google/start?${new URLSearchParams({ next: nextPath, form: location.pathname })}`);
 
   return (
     <div className="space-y-3">

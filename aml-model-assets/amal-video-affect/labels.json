@@ -1,0 +1,11 @@
+{
+ "labels": ["angry", "disgust", "fear", "happy", "neutral", "sad"],
+ "order": "index order used by the model head",
+ "num_frames": 16,
+ "input": "224x224 face crops, ImageNet normalization",
+ "checkpoint": "best.pt",
+ "checkpoint_epoch": 17,
+ "checkpoint_selected_by": "validation macro-F1 0.7685",
+ "corpus": "RAVDESS only (single corpus)",
+ "test_actors": ["03", "04", "12", "15"]
+}

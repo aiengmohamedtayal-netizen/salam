@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Mail, AlertCircle, Info, CheckCircle2 } from 'lucide-react';
+import { Mail, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { AuthShell } from '../components/AuthShell';
 import { AuthHeader } from '../components/AuthHeader';
 import { PasswordField } from '../components/PasswordField';
@@ -19,6 +19,7 @@ export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const registerPath = language === 'en' ? '/en/register' : '/ar/register';
+  const forgotPasswordPath = language === 'en' ? '/en/forgot-password' : '/ar/forgot-password';
 
   // Form State
   const [email, setEmail] = useState('');
@@ -28,7 +29,6 @@ export function LoginPage() {
   const [errors, setErrors] = useState({});
   const [isLoading, setIsLoading] = useState(false);
   const [formAlert, setFormAlert] = useState(null);
-  const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false);
 
   // Email format regex
   const isValidEmail = (val) => {
@@ -164,22 +164,13 @@ export function LoginPage() {
 
             {/* Forgot Password Link */}
             <div className="flex justify-end mt-2">
-              <button
-                type="button"
-                onClick={() => setForgotPasswordOpen((prev) => !prev)}
-                className="text-xs font-semibold text-primary-700 hover:text-primary-800 focus-visible:outline-2 focus-visible:outline-primary-500 rounded px-1 transition-colors cursor-pointer"
+              <Link
+                to={forgotPasswordPath}
+                className="text-xs font-semibold text-primary-700 hover:text-primary-800 hover:underline focus-visible:outline-2 focus-visible:outline-primary-500 rounded px-1 transition-colors"
               >
                 {t('auth.forgotPassword')}
-              </button>
+              </Link>
             </div>
-
-            {/* Accessible Forgot Password Notice */}
-            {forgotPasswordOpen && (
-              <div className="mt-2 p-3 rounded-lg bg-surface-muted border border-surface-border text-xs text-text-secondary flex items-start gap-2 animate-in fade-in duration-200">
-                <Info className="w-4 h-4 text-primary-600 shrink-0 mt-0.5" aria-hidden="true" />
-                <span>{t('auth.forgotPasswordNotice')}</span>
-              </div>
-            )}
           </div>
 
           {/* Primary Submit CTA */}

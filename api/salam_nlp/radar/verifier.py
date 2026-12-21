@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from threading import Lock
 from typing import Any
 
 import numpy as np
@@ -105,6 +106,8 @@ class ClaimVerifier:
         evidence_kb: list[dict],
         evidence_embeddings: np.ndarray,
         config: dict,
+        infer_lock: Lock | None = None,
+        nli_lock: Lock | None = None,
     ):
         self._retriever = retriever
         self._nli = nli_pipeline
@@ -112,6 +115,9 @@ class ClaimVerifier:
         self._embs = evidence_embeddings          # shape (N, D), float32, L2-normalized
         self._cfg = config
         self._thresholds = config["thresholds"]
+        # Separate locks so slow NLI passes never block concurrent assessment calls sharing the E5 retriever.
+        self._infer_lock = infer_lock or Lock()
+        self._nli_lock = nli_lock or Lock()
 
     def verify(
         self,
@@ -129,11 +135,12 @@ class ClaimVerifier:
 
         # ── 1. RETRIEVAL ────────────────────────────────────────────────────
         query = f"query: {text}"
-        q_emb = self._retriever.encode(
-            [query],
-            normalize_embeddings=True,
-            show_progress_bar=False,
-        )  # (1, D)
+        with self._infer_lock:
+            q_emb = self._retriever.encode(
+                [query],
+                normalize_embeddings=True,
+                show_progress_bar=False,
+            )  # (1, D)
         sims = (q_emb @ self._embs.T)[0]   # (N,)
 
         # Sort candidate indices descending by similarity
@@ -177,31 +184,32 @@ class ClaimVerifier:
 
         # ── 3. NLI ACROSS CANDIDATES (UP TO 3) ───────────────────────────────
         evaluated_candidates = []
-        for cand_idx, sim_val, ev in candidates:
-            premise = ev["text"]
-            # Premise = evidence (authoritative), Hypothesis = claim (user input)
-            nli_out = self._nli(
-                {"text": premise, "text_pair": text},
-                truncation=True,
-                max_length=512,
-            )
-            label_scores: dict[str, float] = {item["label"].lower(): item["score"] for item in nli_out}
+        with self._nli_lock:
+            for cand_idx, sim_val, ev in candidates:
+                premise = ev["text"]
+                # Premise = evidence (authoritative), Hypothesis = claim (user input)
+                nli_out = self._nli(
+                    {"text": premise, "text_pair": text},
+                    truncation=True,
+                    max_length=512,
+                )
+                label_scores: dict[str, float] = {item["label"].lower(): item["score"] for item in nli_out}
 
-            def _get(partial: str) -> float:
-                for label, score in label_scores.items():
-                    if partial in label:
-                        return score
-                return 0.0
+                def _get(partial: str) -> float:
+                    for label, score in label_scores.items():
+                        if partial in label:
+                            return score
+                    return 0.0
 
-            entail = _get("entail")
-            contra = _get("contradict")
-            evaluated_candidates.append({
-                "cand_idx": cand_idx,
-                "sim": sim_val,
-                "ev": ev,
-                "entail": entail,
-                "contra": contra,
-            })
+                entail = _get("entail")
+                contra = _get("contradict")
+                evaluated_candidates.append({
+                    "cand_idx": cand_idx,
+                    "sim": sim_val,
+                    "ev": ev,
+                    "entail": entail,
+                    "contra": contra,
+                })
 
         # ── 4. MULTI-EVIDENCE AGGREGATION DECISION ──────────────────────────
         # Check 4a: Any candidate reaches contra >= contra_misleading_threshold and contra > entail

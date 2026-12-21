@@ -27,7 +27,7 @@ import { useTranslation } from '@/context/LanguageContext';
 import { cn } from '@/lib/utils';
 import { MINDFUL_TIPS } from '@/data/mindfulTips';
 import { NotificationStack } from '@/components/ui/NotificationStack';
-import { getGeneratedMindfulTips } from '@/services/amalApi';
+import { getGeneratedMindfulTips, isAbortError } from '@/services/amalApi';
 
 const ROTATION_INTERVAL_MS = 10000; // 10 seconds per tip
 
@@ -83,6 +83,9 @@ export function MindfulNotificationIsland() {
   const [isHovered, setIsHovered] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const isGeneratingRef = useRef(false);
+  const tipsAbortRef = useRef(null);
+
+  useEffect(() => () => tipsAbortRef.current?.abort(), []);
 
   const [isMinimized, setIsMinimized] = useState(() => {
     try {
@@ -106,11 +109,13 @@ export function MindfulNotificationIsland() {
    */
   const fetchMoreTips = useCallback(async (silent = false) => {
     if (isGeneratingRef.current) return null;
+    const controller = new AbortController();
+    tipsAbortRef.current = controller;
     isGeneratingRef.current = true;
     setIsGenerating(true);
 
     try {
-      const newTips = await getGeneratedMindfulTips(2);
+      const newTips = await getGeneratedMindfulTips(2, { signal: controller.signal });
       if (Array.isArray(newTips) && newTips.length > 0) {
         setTips((prev) => {
           const existingIds = new Set(prev.map((t) => t.id));
@@ -120,12 +125,15 @@ export function MindfulNotificationIsland() {
         return newTips;
       }
     } catch (err) {
+      if (isAbortError(err)) return null;
       if (!silent) {
         console.warn('SovereignEG tips generation error:', err);
       }
     } finally {
-      isGeneratingRef.current = false;
-      setIsGenerating(false);
+      if (!controller.signal.aborted) {
+        isGeneratingRef.current = false;
+        setIsGenerating(false);
+      }
     }
     return null;
   }, []);
@@ -644,12 +652,12 @@ export function MindfulNotificationIsland() {
               </div>
 
               {/* Practical Exercise Box */}
-              <div className="p-4 rounded-2xl bg-teal-500/10 border border-teal-500/20 space-y-1.5">
-                <div className="flex items-center gap-2 text-teal-700 dark:text-teal-300 font-bold text-xs sm:text-sm">
+              <div className="p-4 rounded-2xl bg-teal-500/10 border border-teal-500/25 space-y-1.5">
+                <div className="flex items-center gap-2 text-teal-800 dark:text-teal-200 font-bold text-xs sm:text-sm">
                   <Sparkles className="size-4 shrink-0" />
                   <span>{isAr ? 'تطبيق عملي فوري' : 'Actionable Mindful Step'}</span>
                 </div>
-                <p className="text-xs text-teal-900 dark:text-teal-100 leading-relaxed ps-6">
+                <p className="text-xs sm:text-sm text-text-primary dark:text-teal-50 leading-relaxed ps-6">
                   {isAr ? selectedTipForModal.exercise : selectedTipForModal.exerciseEn}
                 </p>
               </div>

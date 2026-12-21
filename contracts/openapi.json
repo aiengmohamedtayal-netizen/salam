@@ -37,6 +37,25 @@
         }
       }
     },
+    "/api/v1/system/overview": {
+      "get": {
+        "summary": "System Overview",
+        "description": "Return live runtime model status, anonymous SQLite counts/latencies, and real evaluated model benchmarks.",
+        "operationId": "system_overview_api_v1_system_overview_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemOverviewResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/send-otp": {
       "post": {
         "summary": "Auth Send Otp",
@@ -391,10 +410,136 @@
         }
       }
     },
+    "/api/v1/auth/forgot-password": {
+      "post": {
+        "summary": "Auth Forgot Password",
+        "operationId": "auth_forgot_password_api_v1_auth_forgot_password_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForgotPasswordPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/reset-password/verify": {
+      "get": {
+        "summary": "Auth Verify Reset Token",
+        "operationId": "auth_verify_reset_token_api_v1_auth_reset_password_verify_get",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/reset-password": {
+      "post": {
+        "summary": "Auth Reset Password",
+        "operationId": "auth_reset_password_api_v1_auth_reset_password_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetPasswordPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/logout": {
       "post": {
         "summary": "Auth Logout",
         "operationId": "auth_logout_api_v1_auth_logout_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/account": {
+      "delete": {
+        "summary": "Auth Delete Account",
+        "operationId": "auth_delete_account_api_v1_auth_account_delete",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -425,6 +570,96 @@
       "delete": {
         "summary": "Clear Assessment History",
         "operationId": "clear_assessment_history_api_v1_assessments_delete",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/voice-analyses": {
+      "get": {
+        "summary": "Voice Analysis History",
+        "operationId": "voice_analysis_history_api_v1_voice_analyses_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Clear Voice Analysis History",
+        "operationId": "clear_voice_analysis_history_api_v1_voice_analyses_delete",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/image-analyses": {
+      "get": {
+        "summary": "Image Analysis History",
+        "operationId": "image_analysis_history_api_v1_image_analyses_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Clear Image Analysis History",
+        "operationId": "clear_image_analysis_history_api_v1_image_analyses_delete",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/video-analyses": {
+      "get": {
+        "summary": "Video Analysis History",
+        "operationId": "video_analysis_history_api_v1_video_analyses_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Clear Video Analysis History",
+        "operationId": "clear_video_analysis_history_api_v1_video_analyses_delete",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -644,6 +879,83 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ImageAnalysisResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/analysis/video": {
+      "post": {
+        "summary": "Analyze Video",
+        "operationId": "analyze_video_api_v1_analysis_video_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_analyze_video_api_v1_analysis_video_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoAnalysisResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/analysis/video/affect": {
+      "post": {
+        "summary": "Analyze Video Affect",
+        "description": "Analyze a video clip on CPU and return the 6 facial-expression probabilities\n(`angry`, `disgust`, `fear`, `happy`, `neutral`, `sad`) using `amal-video-affect`.\n\nNon-commercial research prototype ONLY: measures visible facial expression,\nNOT depression and NOT a clinical diagnosis.",
+        "operationId": "analyze_video_affect_api_v1_analysis_video_affect_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_analyze_video_affect_api_v1_analysis_video_affect_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoAffectResponse"
                 }
               }
             }
@@ -1060,6 +1372,7 @@
         "properties": {
           "image": {
             "type": "string",
+            "format": "binary",
             "contentMediaType": "application/octet-stream",
             "title": "Image"
           },
@@ -1079,10 +1392,59 @@
         ],
         "title": "Body_analyze_image_api_v1_analysis_image_post"
       },
+      "Body_analyze_video_affect_api_v1_analysis_video_affect_post": {
+        "properties": {
+          "video": {
+            "type": "string",
+            "format": "binary",
+            "contentMediaType": "application/octet-stream",
+            "title": "Video"
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "ar",
+              "en"
+            ],
+            "title": "Language",
+            "default": "ar"
+          }
+        },
+        "type": "object",
+        "required": [
+          "video"
+        ],
+        "title": "Body_analyze_video_affect_api_v1_analysis_video_affect_post"
+      },
+      "Body_analyze_video_api_v1_analysis_video_post": {
+        "properties": {
+          "video": {
+            "type": "string",
+            "format": "binary",
+            "contentMediaType": "application/octet-stream",
+            "title": "Video"
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "ar",
+              "en"
+            ],
+            "title": "Language",
+            "default": "ar"
+          }
+        },
+        "type": "object",
+        "required": [
+          "video"
+        ],
+        "title": "Body_analyze_video_api_v1_analysis_video_post"
+      },
       "Body_analyze_voice_api_v1_analysis_voice_post": {
         "properties": {
           "audio": {
             "type": "string",
+            "format": "binary",
             "contentMediaType": "application/octet-stream",
             "title": "Audio"
           }
@@ -1117,6 +1479,28 @@
           "text"
         ],
         "title": "ChatTurn"
+      },
+      "ForgotPasswordPayload": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "minLength": 5,
+            "title": "Email"
+          },
+          "language": {
+            "type": "string",
+            "pattern": "^(ar|en)$",
+            "title": "Language",
+            "default": "ar"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "title": "ForgotPasswordPayload"
       },
       "HTTPValidationError": {
         "properties": {
@@ -1303,7 +1687,7 @@
           },
           "modality": {
             "type": "string",
-            "pattern": "^(textOnly|imageOnly|multimodal|triModal|textVoice|imageVoice|voiceOnly)$",
+            "pattern": "^(textOnly|imageOnly|multimodal|triModal|textVoice|imageVoice|voiceOnly|videoOnly|textVideo|imageVideo|voiceVideo|quadModal|videoMultimodal)$",
             "title": "Modality"
           },
           "language": {
@@ -1360,7 +1744,7 @@
         "properties": {
           "modality": {
             "type": "string",
-            "pattern": "^(textOnly|imageOnly|multimodal|triModal|textVoice|imageVoice|voiceOnly)$",
+            "pattern": "^(textOnly|imageOnly|multimodal|triModal|textVoice|imageVoice|voiceOnly|videoOnly|textVideo|imageVideo|voiceVideo|quadModal|videoMultimodal)$",
             "title": "Modality"
           },
           "language": {
@@ -1410,6 +1794,18 @@
               }
             ],
             "title": "Voice Result"
+          },
+          "video_result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Result"
           }
         },
         "additionalProperties": false,
@@ -1607,6 +2003,29 @@
         ],
         "title": "RegisterPayload"
       },
+      "ResetPasswordPayload": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 16,
+            "title": "Token"
+          },
+          "new_password": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 8,
+            "title": "New Password"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "token",
+          "new_password"
+        ],
+        "title": "ResetPasswordPayload"
+      },
       "SendOtpPayload": {
         "properties": {
           "email": {
@@ -1628,6 +2047,48 @@
           "email"
         ],
         "title": "SendOtpPayload"
+      },
+      "SystemOverviewResponse": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "title": "Schema Version",
+            "default": "1.0"
+          },
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "live_data": {
+            "type": "boolean",
+            "title": "Live Data",
+            "default": true
+          },
+          "runtime": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Runtime"
+          },
+          "usage": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Usage"
+          },
+          "benchmarks": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Benchmarks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "runtime",
+          "usage",
+          "benchmarks"
+        ],
+        "title": "SystemOverviewResponse",
+        "description": "Live runtime status, SQLite aggregate counts/latencies, and real checked-in model benchmarks."
       },
       "TipsGenerateRequest": {
         "properties": {
@@ -1704,6 +2165,451 @@
           "code"
         ],
         "title": "VerifyOtpPayload"
+      },
+      "VideoAffectDisclaimer": {
+        "properties": {
+          "research_prototype": {
+            "type": "boolean",
+            "title": "Research Prototype",
+            "default": true
+          },
+          "non_commercial": {
+            "type": "boolean",
+            "title": "Non Commercial",
+            "default": true
+          },
+          "non_diagnostic": {
+            "type": "boolean",
+            "title": "Non Diagnostic",
+            "default": true
+          },
+          "measures_facial_expression_only": {
+            "type": "boolean",
+            "title": "Measures Facial Expression Only",
+            "default": true
+          },
+          "not_depression_detector": {
+            "type": "boolean",
+            "title": "Not Depression Detector",
+            "default": true
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          },
+          "note_ar": {
+            "type": "string",
+            "title": "Note Ar"
+          },
+          "note_en": {
+            "type": "string",
+            "title": "Note En"
+          }
+        },
+        "type": "object",
+        "required": [
+          "note",
+          "note_ar",
+          "note_en"
+        ],
+        "title": "VideoAffectDisclaimer",
+        "description": "Mandatory non-commercial research & non-depression notice."
+      },
+      "VideoAffectModelInfo": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "backbone": {
+            "type": "string",
+            "title": "Backbone"
+          },
+          "device": {
+            "type": "string",
+            "title": "Device"
+          },
+          "num_frames": {
+            "type": "integer",
+            "title": "Num Frames"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Labels"
+          },
+          "classes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Classes"
+          },
+          "checkpoint_epoch": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkpoint Epoch"
+          },
+          "corpus": {
+            "type": "string",
+            "title": "Corpus"
+          },
+          "test_accuracy": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Test Accuracy"
+          },
+          "test_macro_f1": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Test Macro F1"
+          },
+          "research_prototype": {
+            "type": "boolean",
+            "title": "Research Prototype",
+            "default": true
+          },
+          "non_commercial": {
+            "type": "boolean",
+            "title": "Non Commercial",
+            "default": true
+          },
+          "measures_facial_expression_only": {
+            "type": "boolean",
+            "title": "Measures Facial Expression Only",
+            "default": true
+          },
+          "not_depression_detector": {
+            "type": "boolean",
+            "title": "Not Depression Detector",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "version",
+          "backbone",
+          "device",
+          "num_frames",
+          "labels",
+          "classes",
+          "corpus"
+        ],
+        "title": "VideoAffectModelInfo"
+      },
+      "VideoAffectProbabilities": {
+        "properties": {
+          "angry": {
+            "type": "number",
+            "title": "Angry"
+          },
+          "disgust": {
+            "type": "number",
+            "title": "Disgust"
+          },
+          "fear": {
+            "type": "number",
+            "title": "Fear"
+          },
+          "happy": {
+            "type": "number",
+            "title": "Happy"
+          },
+          "neutral": {
+            "type": "number",
+            "title": "Neutral"
+          },
+          "sad": {
+            "type": "number",
+            "title": "Sad"
+          }
+        },
+        "type": "object",
+        "required": [
+          "angry",
+          "disgust",
+          "fear",
+          "happy",
+          "neutral",
+          "sad"
+        ],
+        "title": "VideoAffectProbabilities",
+        "description": "Six facial-expression probabilities from the non-commercial research video affect model."
+      },
+      "VideoAffectResponse": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "title": "Schema Version",
+            "default": "1.0"
+          },
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "no_faces"
+            ],
+            "title": "Status"
+          },
+          "top": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top"
+          },
+          "top_probability": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top Probability"
+          },
+          "probabilities": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VideoAffectProbabilities"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "angry": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Angry"
+          },
+          "disgust": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disgust"
+          },
+          "fear": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fear"
+          },
+          "happy": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Happy"
+          },
+          "neutral": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Neutral"
+          },
+          "sad": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sad"
+          },
+          "sampled_frames": {
+            "type": "integer",
+            "title": "Sampled Frames"
+          },
+          "frames_with_faces": {
+            "type": "integer",
+            "title": "Frames With Faces"
+          },
+          "video_info": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Video Info"
+          },
+          "model_info": {
+            "$ref": "#/components/schemas/VideoAffectModelInfo"
+          },
+          "disclaimer": {
+            "$ref": "#/components/schemas/VideoAffectDisclaimer"
+          },
+          "processing_ms": {
+            "type": "integer",
+            "title": "Processing Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "status",
+          "sampled_frames",
+          "frames_with_faces",
+          "video_info",
+          "model_info",
+          "disclaimer",
+          "processing_ms"
+        ],
+        "title": "VideoAffectResponse",
+        "description": "Response for `POST /api/v1/analysis/video/affect`.\nResearch prototype, non-commercial use only: returns probabilities for 6 visible\nfacial expressions (angry, disgust, fear, happy, neutral, sad) — NOT depression."
+      },
+      "VideoAnalysisResponse": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "title": "Schema Version",
+            "default": "1.0"
+          },
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "no_signal"
+            ],
+            "title": "Status"
+          },
+          "video_info": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Video Info"
+          },
+          "visual_analysis": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Visual Analysis"
+          },
+          "ocr_analysis": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Ocr Analysis"
+          },
+          "text_analysis": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text Analysis"
+          },
+          "audio_analysis": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audio Analysis"
+          },
+          "disclaimer": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Disclaimer"
+          },
+          "processing_ms": {
+            "type": "integer",
+            "title": "Processing Ms"
+          },
+          "guidance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalysisGuidance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ai_enhanced": {
+            "type": "boolean",
+            "title": "Ai Enhanced",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "status",
+          "video_info",
+          "visual_analysis",
+          "ocr_analysis",
+          "disclaimer",
+          "processing_ms"
+        ],
+        "title": "VideoAnalysisResponse"
       },
       "VoiceAnalysisResponse": {
         "properties": {

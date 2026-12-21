@@ -278,3 +278,57 @@ def test_response_always_has_disclaimer(client):
         body = r.json()
         assert "disclaimer" in body
         assert len(body["disclaimer"]) > 10
+
+
+def test_claim_verifier_acquires_separate_retriever_and_nli_locks():
+    import numpy as np
+    from threading import Lock
+    from salam_nlp.radar.verifier import ClaimVerifier
+
+    events = []
+
+    class TrackingLock:
+        def __init__(self):
+            self._inner = Lock()
+            self.held = False
+
+        def __enter__(self):
+            self._inner.acquire()
+            self.held = True
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            self.held = False
+            self._inner.release()
+            return False
+
+    retriever_lock = TrackingLock()
+    nli_lock = TrackingLock()
+
+    class FakeRetriever:
+        def encode(self, texts, normalize_embeddings=True, show_progress_bar=False):
+            events.append(("retriever", retriever_lock.held, nli_lock.held))
+            return np.array([[1.0, 0.0]], dtype=np.float32)
+
+    def fake_nli(payload, truncation=True, max_length=512):
+        events.append(("nli", retriever_lock.held, nli_lock.held))
+        return [{"label": "entailment", "score": 0.9}, {"label": "contradiction", "score": 0.02}]
+
+    verifier = ClaimVerifier(
+        retriever=FakeRetriever(),
+        nli_pipeline=fake_nli,
+        evidence_kb=[{"id": "EV-T", "source": "WHO", "text": "دليل تجريبي موثق"}],
+        evidence_embeddings=np.array([[1.0, 0.0]], dtype=np.float32),
+        config={
+            "thresholds": {
+                "retrieval_threshold": 0.84,
+                "entail_verified_threshold": 0.75,
+                "contra_misleading_threshold": 0.65,
+            }
+        },
+        infer_lock=retriever_lock,
+        nli_lock=nli_lock,
+    )
+    res = verifier.verify("دليل تجريبي موثق", [], False)
+    assert res.status == "verified"
+    assert events == [("retriever", True, False), ("nli", False, True)]

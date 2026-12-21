@@ -29,7 +29,7 @@ export function AppShell() {
   }, [pathname]);
 
   return (
-    <div className="min-h-screen flex flex-col bg-surface-bg text-text-primary antialiased">
+    <div className="min-h-dvh flex flex-col bg-surface-bg text-text-primary antialiased">
       {/* Accessible skip link for keyboard/screen reader users */}
       <a
         href="#main-content"

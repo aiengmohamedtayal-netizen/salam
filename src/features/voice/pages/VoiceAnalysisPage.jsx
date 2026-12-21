@@ -146,7 +146,7 @@ export function VoiceAnalysisPage() {
   return (
     <motion.main
       {...safeMotion(fadeUp)}
-      className="min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto space-y-8"
+      className="min-h-dvh py-10 px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto space-y-8"
     >
       {/* Page Header */}
       <div className="text-center max-w-3xl mx-auto space-y-3">

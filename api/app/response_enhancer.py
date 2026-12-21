@@ -14,6 +14,7 @@ Strict invariants:
 """
 from __future__ import annotations
 
+import inspect
 import json
 import logging
 from typing import Any, Awaitable, Callable
@@ -132,12 +133,12 @@ _ANSWER_LABELS: dict[str, tuple[str, dict[str, str]]] = {
 
 _COMMON_SYSTEM_RULES = (
     "You are AMAL (أمل), an empathetic, scientifically careful Arabic/English mental-health awareness AI assistant. "
-    "Your job is to refine calibrated machine-learning analysis outputs into clear, warm, helpful, non-diagnostic explanations and practical guidance. "
+    "Your job is to refine calibrated machine-learning analysis outputs into clear, brief, warm, non-diagnostic explanations and practical guidance. "
     "CRITICAL RULES: "
     "1. NEVER diagnose a medical or psychiatric disorder (avoid words like 'diagnosed', 'disorder', 'disease', 'clinical depression', 'تشخيص', 'مرض نفسي', 'مصاب بـ'). "
     "2. NEVER override, contradict, or fabricate model labels, probabilities, confidence scores, or evidence verdicts. "
-    "3. Write fluent, natural Arabic (aligned with Egyptian/MSA context when appropriate) and clear, natural English. "
-    "4. Respond ONLY with a single valid JSON object matching the requested schema. No markdown fences or commentary outside JSON."
+    "3. Keep every field concise (max 2 short sentences for summary, max 1 short sentence per tip) and write ONLY the requested language field(s). "
+    "4. Respond ONLY with a single valid JSON object matching the requested schema. No markdown fences or commentary outside JSON. /no_think"
 )
 
 
@@ -164,12 +165,12 @@ def _sanitize_recommendations(
             title_en = _safe_str(item.get("titleEn"))
             text_ar = _safe_str(item.get("textAr"))
             text_en = _safe_str(item.get("textEn"))
-            if title_ar and text_ar:
+            if (title_ar and text_ar) or (title_en and text_en):
                 cleaned.append(
                     {
-                        "titleAr": title_ar,
+                        "titleAr": title_ar or title_en,
                         "titleEn": title_en or title_ar,
-                        "textAr": text_ar,
+                        "textAr": text_ar or text_en,
                         "textEn": text_en or text_ar,
                     }
                 )
@@ -210,8 +211,10 @@ async def _request_ai_json(
     kind: str,
     system_prompt: str = _COMMON_SYSTEM_RULES,
     completion_fn: CompletionFn | None = None,
-    timeout: float = 25.0,
+    timeout: float = 18.0,
     temperature: float = 0.35,
+    max_attempts: int = 1,
+    max_tokens: int | None = 1200,
 ) -> dict[str, Any] | None:
     """Invoke the SovereignEG completion helper and parse a JSON object, failing open on any error."""
     from app import main as main_mod
@@ -225,24 +228,53 @@ async def _request_ai_json(
         {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
     ]
 
-    try:
-        raw_text, err = await requester(
-            messages,
-            request_id,
-            timeout=timeout,
-            temperature=temperature,
-        )
-        if err is not None or not raw_text:
-            logger.info("ai_enhancer_skipped kind=%s reason=upstream request_id=%s", kind, request_id)
-            return None
-        parsed = main_mod._extract_json_object(raw_text)
-        if not isinstance(parsed, dict):
-            logger.info("ai_enhancer_skipped kind=%s reason=parse_error request_id=%s", kind, request_id)
-            return None
-        return parsed
-    except Exception:
-        logger.info("ai_enhancer_skipped kind=%s reason=exception request_id=%s", kind, request_id)
-        return None
+    extra_kwargs: dict[str, Any] = {}
+    if max_tokens is not None:
+        try:
+            sig = inspect.signature(requester)
+            if "max_tokens" in sig.parameters or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+            ):
+                extra_kwargs["max_tokens"] = max_tokens
+        except (TypeError, ValueError):
+            pass
+
+    attempts = max(1, int(max_attempts))
+    for attempt in range(attempts):
+        try:
+            raw_text, err = await requester(
+                messages,
+                request_id,
+                timeout=timeout,
+                temperature=temperature,
+                **extra_kwargs,
+            )
+            if err is not None or not raw_text:
+                logger.info(
+                    "ai_enhancer_skipped kind=%s reason=upstream attempt=%d request_id=%s",
+                    kind,
+                    attempt + 1,
+                    request_id,
+                )
+                continue
+            parsed = main_mod._extract_json_object(raw_text)
+            if not isinstance(parsed, dict):
+                logger.info(
+                    "ai_enhancer_skipped kind=%s reason=parse_error attempt=%d request_id=%s",
+                    kind,
+                    attempt + 1,
+                    request_id,
+                )
+                continue
+            return parsed
+        except Exception:
+            logger.info(
+                "ai_enhancer_skipped kind=%s reason=exception attempt=%d request_id=%s",
+                kind,
+                attempt + 1,
+                request_id,
+            )
+    return None
 
 
 def _apply_bilingual_guidance(
@@ -293,23 +325,30 @@ async def enhance_text_assessment_response(
         return result
 
     readable_answers = _format_assessment_answers(answers)
+    target_lang = "en" if language == "en" else "ar"
     if status == "abstained":
+        schema = (
+            {"summaryEn": "2 concise warm non-predictive sentences in English"}
+            if target_lang == "en"
+            else {"summaryAr": "2 concise warm non-predictive sentences in Arabic"}
+        )
         payload = {
             "task": "refine_abstained_text_feedback",
+            "language": target_lang,
             "user_reflection": text[:1500],
             "context_answers": readable_answers,
             "ml_status": "abstained",
             "instructions": (
-                "The local Arabic NLP model abstained because fewer than 2 lexicon signals matched reliably. "
+                f"Respond ONLY in {'English' if target_lang == 'en' else 'Arabic'}. "
+                "The local Arabic NLP model abstained because fewer than 2 signals matched reliably. "
                 "Acknowledge the user's words warmly in 2 short sentences without predicting or scoring distress, "
-                "and gently suggest adding a few more details about how they feel or what has been weighing on them."
+                "and gently suggest adding a few more details."
             ),
-            "output_schema": {
-                "summaryAr": "2 concise warm non-predictive sentences in Arabic",
-                "summaryEn": "2 concise warm non-predictive sentences in English",
-            },
+            "output_schema": schema,
         }
-        ai_json = await _request_ai_json(payload, request_id, kind="text_abstained", completion_fn=completion_fn)
+        ai_json = await _request_ai_json(
+            payload, request_id, kind="text_abstained", completion_fn=completion_fn, timeout=18.0, max_tokens=900
+        )
         if not ai_json:
             return result
         if not _safe_str(ai_json.get("summaryAr")) and not _safe_str(ai_json.get("summaryEn")):
@@ -320,40 +359,49 @@ async def enhance_text_assessment_response(
         result["ai_enhanced"] = True
         return result
 
+    schema = (
+        {
+            "summaryEn": "2 concise empathetic non-diagnostic sentences in English",
+            "recommendations": [{"titleEn": "2-4 words", "textEn": "1 short sentence"}],
+        }
+        if target_lang == "en"
+        else {
+            "summaryAr": "2 concise empathetic non-diagnostic sentences in Arabic",
+            "recommendations": [{"titleAr": "2-4 words in Arabic", "textAr": "1 short sentence in Arabic"}],
+        }
+    )
+
     payload = {
         "task": "refine_text_assessment_output",
-        "user_reflection": text[:2000],
+        "language": target_lang,
+        "user_reflection": text[:1500],
         "context_answers": readable_answers,
         "ml_analysis": {
             "indicator_level": result.get("indicator_level"),
             "guided_level": result.get("guided_level"),
             "distress_probability": result.get("distress_probability"),
             "confidence_score": result.get("confidence_score"),
-            "influenced_spans": result.get("influenced_spans") or [],
+            "influenced_spans": (result.get("influenced_spans") or [])[:5],
             "factors": [
                 {
                     "nameAr": f.get("nameAr"),
                     "impactLevel": f.get("impactLevel"),
                     "percentageWeight": f.get("percentageWeight"),
                 }
-                for f in (result.get("factors") or [])
+                for f in (result.get("factors") or [])[:4]
             ],
         },
         "instructions": (
-            "Synthesize the user's reflection, questionnaire context, and calibrated ML results into: "
-            "(1) summaryAr & summaryEn (2-3 empathetic, non-diagnostic sentences directly referencing the themes and influential words found, plus mentioning the non-diagnostic exploratory nature); "
-            "(2) 3 practical, personalized self-care recommendations tailored to their exact situation (if indicator_level is elevated, include contacting a specialist or Egypt's free mental health helpline 16328 gently in one recommendation)."
+            f"Respond ONLY in {'English' if target_lang == 'en' else 'Arabic'} to minimize latency. "
+            "Write a brief, empathetic, non-diagnostic summary (2 short sentences) referencing their themes, "
+            "plus 3 concise practical self-care recommendations (1 short sentence each; if indicator_level is elevated, mention Egypt helpline 16328 gently in one tip)."
         ),
-        "output_schema": {
-            "summaryAr": "2-3 empathetic non-diagnostic sentences in Arabic",
-            "summaryEn": "2-3 empathetic non-diagnostic sentences in English",
-            "recommendations": [
-                {"titleAr": "...", "titleEn": "...", "textAr": "1-2 concise sentences", "textEn": "1-2 concise sentences"}
-            ],
-        },
+        "output_schema": schema,
     }
 
-    ai_json = await _request_ai_json(payload, request_id, kind="text", completion_fn=completion_fn)
+    ai_json = await _request_ai_json(
+        payload, request_id, kind="text", completion_fn=completion_fn, timeout=18.0, max_tokens=1100
+    )
     if not ai_json:
         return result
     if not _safe_str(ai_json.get("summaryAr")) and not _safe_str(ai_json.get("summaryEn")):
@@ -555,6 +603,85 @@ async def enhance_voice_response(
     return result
 
 
+async def enhance_video_response(
+    result: dict[str, Any],
+    *,
+    language: str,
+    request_id: str,
+    completion_fn: CompletionFn | None = None,
+) -> dict[str, Any]:
+    """Refine `/api/v1/analysis/video` output with AI synthesis across sampled frames, OCR, and audio."""
+    result.setdefault("ai_enhanced", False)
+    if result.get("status") != "ok":
+        return result
+
+    video_info = result.get("video_info") or {}
+    visual = result.get("visual_analysis") or {}
+    ocr = result.get("ocr_analysis") or {}
+    text_analysis = result.get("text_analysis") or None
+    audio = result.get("audio_analysis") or {}
+
+    payload = {
+        "task": "refine_video_analysis_output",
+        "video_info": {
+            "duration_sec": video_info.get("duration_sec"),
+            "sampled_frames": video_info.get("sampled_frames"),
+            "has_audio": video_info.get("has_audio"),
+        },
+        "visual_analysis": {
+            "status": visual.get("status"),
+            "frames_with_faces": visual.get("frames_with_faces", 0),
+            "dominant_expression": visual.get("dominant_expression"),
+            "dominant_confidence": visual.get("dominant_confidence"),
+            "expression_distribution": visual.get("expression_distribution") or {},
+        },
+        "ocr_analysis": {
+            "status": ocr.get("status"),
+            "has_text": ocr.get("has_text", False),
+            "extracted_text": _safe_str(ocr.get("extracted_text"))[:1200],
+            "line_count": ocr.get("line_count", 0),
+        },
+        "ocr_nlp_analysis": (
+            {
+                "status": text_analysis.get("status"),
+                "indicator_level": text_analysis.get("indicator_level"),
+                "distress_probability": text_analysis.get("distress_probability"),
+                "influenced_spans": text_analysis.get("influenced_spans") or [],
+            }
+            if isinstance(text_analysis, dict)
+            else None
+        ),
+        "audio_analysis": {
+            "status": audio.get("status"),
+            "label": audio.get("label"),
+            "confidence": audio.get("confidence"),
+            "probabilities": audio.get("probabilities"),
+        },
+        "instructions": (
+            "Summarize what AMAL's video pipeline observed across sampled visual frames, on-screen OCR text, and the extracted audio track. "
+            "STRICT BOUNDARY: State clearly that facial expressions across video frames are descriptive visual cues only and vocal tone labels come from a 3-class research prototype (calm, happy, anger_fear); NEVER diagnose or claim a clinical state or a 'sad' voice class. "
+            "Provide 2-3 practical, supportive awareness tips."
+        ),
+        "output_schema": {
+            "summaryAr": "2-3 clear non-diagnostic sentences in Arabic",
+            "summaryEn": "2-3 clear non-diagnostic sentences in English",
+            "recommendations": [
+                {"titleAr": "...", "titleEn": "...", "textAr": "1-2 concise sentences", "textEn": "1-2 concise sentences"}
+            ],
+        },
+    }
+
+    ai_json = await _request_ai_json(payload, request_id, kind="video", completion_fn=completion_fn)
+    if not ai_json:
+        return result
+    if not _safe_str(ai_json.get("summaryAr")) and not _safe_str(ai_json.get("summaryEn")):
+        return result
+
+    result["guidance"] = _apply_bilingual_guidance(None, ai_json, language, allow_recommendations=True)
+    result["ai_enhanced"] = True
+    return result
+
+
 async def synthesize_multimodal_outputs(
     *,
     modality: str,
@@ -563,10 +690,11 @@ async def synthesize_multimodal_outputs(
     text_result: dict[str, Any] | None,
     image_result: dict[str, Any] | None,
     voice_result: dict[str, Any] | None,
+    video_result: dict[str, Any] | None = None,
     request_id: str,
     completion_fn: CompletionFn | None = None,
 ) -> dict[str, Any]:
-    """Synthesize combined signals across text, image, and voice results on `/multimodal`."""
+    """Synthesize combined signals across text, image, voice, and video results on `/multimodal`."""
     fallback_ar = (
         "تم تجميع نتائج الوسائط المتوفرة بشكل مستقل مع الحفاظ على الحدود العلمية لكل مسار تحليلي."
     )
@@ -600,6 +728,27 @@ async def synthesize_multimodal_outputs(
             "quality_warnings": (voice_result.get("quality") or {}).get("warnings") or [],
         }
 
+    compact_video = None
+    if isinstance(video_result, dict):
+        v_info = video_result.get("video_info") or {}
+        v_vis = video_result.get("visual_analysis") or {}
+        v_ocr = video_result.get("ocr_analysis") or {}
+        v_aud = video_result.get("audio_analysis") or {}
+        compact_video = {
+            "status": video_result.get("status"),
+            "duration_sec": v_info.get("duration_sec"),
+            "sampled_frames": v_info.get("sampled_frames"),
+            "frames_with_faces": v_vis.get("frames_with_faces", 0),
+            "dominant_expression": v_vis.get("dominant_expression"),
+            "expression_distribution": v_vis.get("expression_distribution") or {},
+            "ocr_has_text": v_ocr.get("has_text", False),
+            "ocr_text": _safe_str(v_ocr.get("extracted_text"))[:800],
+            "ocr_text_analysis": video_result.get("text_analysis"),
+            "audio_status": v_aud.get("status"),
+            "audio_label": v_aud.get("label"),
+            "audio_confidence": v_aud.get("confidence"),
+        }
+
     payload = {
         "task": "synthesize_multimodal_outputs",
         "modality": modality,
@@ -607,8 +756,9 @@ async def synthesize_multimodal_outputs(
         "text_model_result": text_result,
         "image_model_result": compact_image,
         "voice_model_result": compact_voice,
+        "video_model_result": compact_video,
         "instructions": (
-            "Synthesize the observations across all submitted modalities (text, image/OCR, voice) into one unified, compassionate, non-diagnostic report. "
+            "Synthesize the observations across all submitted modalities (text, image/OCR, voice, video frames & audio) into one unified, compassionate, non-diagnostic report. "
             "Highlight consistency or contrast across signals carefully without claiming facial expressions or voice pseudo-labels are a diagnosis. "
             "Provide 3 actionable self-care or reflection recommendations."
         ),
@@ -652,6 +802,35 @@ async def synthesize_multimodal_outputs(
     }
 
 
+_RADAR_SYSTEM_RULES = (
+    "You are an objective, bilingual (Arabic & English) medical-literacy and fact-checking analyst "
+    "for AMAL, an Egyptian/Arabic mental health awareness platform. "
+    "Return strictly ONE valid JSON object matching the requested schema, with zero markdown fences or extra prose. "
+    "Never diagnose an individual, prescribe medication, or fabricate URLs, fake journal studies, or fake numbers. "
+    "If `retrieved_evidence` is present and the local NLI verdict is 'verified' or 'potentially_misleading', strictly align with that verdict and cite the retrieved source name(s). "
+    "If the local NLI engine returned `api_status: 'abstained'` (no match in the small local registry), do NOT stop at saying the local database lacked an entry; actively evaluate the claim directly against established scientific and clinical consensus (WHO, APA/DSM-5, peer-reviewed psychiatry, Egyptian Ministry of Health / 16328) and give the user a clear, substantive, evidence-based explanation and practical verification steps."
+)
+
+_AI_STANCE_LABELS: dict[str, tuple[str, str]] = {
+    "supported": (
+        "تقييم النموذج الذكي: يتوافق مع المعرفة العلمية",
+        "AI Assessment: Aligns with Scientific Consensus",
+    ),
+    "misleading": (
+        "تقييم النموذج الذكي: يتضمن معلومات مضللة أو غير دقيقة",
+        "AI Assessment: Contains Scientifically Inaccurate or Misleading Claims",
+    ),
+    "needs_context": (
+        "تقييم النموذج الذكي: يحتاج سياقاً طبياً أو توثيقاً إضافياً",
+        "AI Assessment: Needs Additional Context or Verification",
+    ),
+    "unverified": (
+        "تقييم النموذج الذكي: ادعاء غير موثق بمصادر أولية",
+        "AI Assessment: Unverified Claim Lacking Primary Evidence",
+    ),
+}
+
+
 async def enhance_radar_claim_response(
     result: dict[str, Any],
     *,
@@ -661,17 +840,27 @@ async def enhance_radar_claim_response(
     request_id: str,
     completion_fn: CompletionFn | None = None,
 ) -> dict[str, Any]:
-    """Refine `/api/v1/analysis/claims` explanation grounded strictly in retrieved KB evidence & NLI verdict."""
+    """Answer and explain `/api/v1/analysis/claims` using SovereignEG grounded in NLI evidence or scientific consensus."""
+    from app import main as main_mod
+
     result.setdefault("ai_enhanced", False)
+    result.setdefault("ai_stance", None)
+    result.setdefault("ai_stance_label", "")
+    result.setdefault("ai_stance_label_en", "")
+    result.setdefault("ai_model", None)
     result.setdefault("verificationTips", [])
     result.setdefault("verificationTipsEn", [])
 
+    nli_status = str(result.get("status") or "")
+    api_status = str(result.get("api_status") or "")
+
     payload = {
-        "task": "refine_radar_claim_explanation",
+        "task": "evaluate_and_explain_radar_claim",
+        "preferred_language": "en" if language == "en" else "ar",
         "claim_text": claim_text[:1500],
         "nli_verdict": {
-            "api_status": result.get("api_status"),
-            "status": result.get("status"),
+            "api_status": api_status,
+            "status": nli_status,
             "confidence": result.get("confidence"),
             "indicators": result.get("indicators") or [],
         },
@@ -687,22 +876,31 @@ async def enhance_radar_claim_response(
             for item in (evidence_context or [])[:3]
         ],
         "instructions": (
-            "Write a clear, neutral, evidence-grounded explanation in Arabic and English that strictly respects the NLI verdict and does NOT invent facts or sources outside `retrieved_evidence`. "
-            "- If status is 'potentially_misleading': clearly explain which claim point conflicts with the retrieved evidence and state the accurate scientific fact from the evidence. "
-            "- If status is 'verified': explain how the claim aligns with the retrieved evidence and cite the source name. "
-            "- If api_status is 'abstained' ('needs_verification' or 'circulating'): honestly state that the local knowledge base lacked strong matching evidence to confirm or refute this specific phrasing, mention any linguistic risk indicators if present, and never guess true/false. "
-            "Also provide 2-3 concise practical verification tips (verificationTips & verificationTipsEn) for checking this type of claim."
+            "Respond substantively in BOTH clear modern Arabic (respecting Egyptian context when helpful) and clear English, matching the requested JSON schema. "
+            "- If `nli_verdict.status` is 'potentially_misleading': pinpoint what conflicts with `retrieved_evidence`, state the accurate scientific fact clearly, and set `aiStance` to 'misleading'. "
+            "- If `nli_verdict.status` is 'verified': explain how the claim aligns with `retrieved_evidence`, mention the source name, and set `aiStance` to 'supported'. "
+            "- If `nli_verdict.api_status` is 'abstained': briefly note that the small local evidence archive had no exact match, then DIRECTLY analyze and answer the user's claim using established medical/scientific knowledge (WHO, DSM-5, clinical psychiatry consensus, or public fact-checking principles) — clearly stating whether the claim is scientifically accurate, inaccurate/misleading, or lacks primary verification, clarifying the scientific reality concisely, and setting `aiStance` to 'misleading', 'supported', 'needs_context', or 'unverified'. Mention any linguistic risk indicators if observed. "
+            "Always keep framing non-diagnostic and provide 3 concise, claim-specific verification tips in both Arabic and English."
         ),
         "output_schema": {
-            "explanation": "2-4 clear sentences in Arabic",
-            "explanationEn": "2-4 clear sentences in English",
-            "verificationTips": ["2-3 short verification steps in Arabic"],
-            "verificationTipsEn": ["2-3 short verification steps in English"],
+            "aiStance": "one of: 'supported' | 'misleading' | 'needs_context' | 'unverified'",
+            "explanation": "3-4 clear, authoritative sentences in Arabic directly answering/evaluating the claim",
+            "explanationEn": "3-4 clear, authoritative sentences in English directly answering/evaluating the claim",
+            "verificationTips": ["3 short actionable verification steps in Arabic"],
+            "verificationTipsEn": ["3 short actionable verification steps in English"],
         },
     }
 
     ai_json = await _request_ai_json(
-        payload, request_id, kind="radar_claims", completion_fn=completion_fn, temperature=0.25
+        payload,
+        request_id,
+        kind="radar_claims",
+        system_prompt=_RADAR_SYSTEM_RULES,
+        completion_fn=completion_fn,
+        timeout=45.0,
+        temperature=0.25,
+        max_attempts=2,
+        max_tokens=1100,
     )
     if not ai_json:
         return result
@@ -716,6 +914,20 @@ async def enhance_radar_claim_response(
         result["explanation"] = exp_ar
     if exp_en:
         result["explanationEn"] = exp_en
+
+    if nli_status == "verified":
+        normalized_stance = "supported"
+    elif nli_status == "potentially_misleading":
+        normalized_stance = "misleading"
+    else:
+        raw_stance = _safe_str(ai_json.get("aiStance")).lower()
+        normalized_stance = raw_stance if raw_stance in _AI_STANCE_LABELS else "needs_context"
+
+    stance_ar, stance_en = _AI_STANCE_LABELS[normalized_stance]
+    result["ai_stance"] = normalized_stance
+    result["ai_stance_label"] = stance_ar
+    result["ai_stance_label_en"] = stance_en
+    result["ai_model"] = getattr(main_mod.settings, "sovereign_model", None) or "SovereignEG"
 
     tips_ar = [
         str(item).strip()

@@ -9,7 +9,12 @@ _API_DIR = Path(__file__).resolve().parents[1]
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="AMAL_", env_file=_API_DIR / ".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="AMAL_",
+        env_file=_API_DIR / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
 
     env: Literal["development", "test", "production"]
     allowed_origins: str = "http://localhost:5173"
@@ -25,6 +30,7 @@ class Settings(BaseSettings):
     smtp_user: str = ""
     smtp_password: str = ""
     smtp_from_name: str = "منصة أمل | AMAL"
+    otp_dev_window: bool = False
     sovereign_api_key: str = ""
     sovereign_base_url: str = "https://backend.sovereigneg.com/v1"
     sovereign_model: str = "SovereignEG/Qwen3.8-27B-FP8"
@@ -38,6 +44,9 @@ class Settings(BaseSettings):
     image_cache_dir: str = "./.cache/image_models"
     image_device: Literal["auto", "cpu", "cuda"] = "auto"
     max_image_bytes: int = Field(default=10 * 1024 * 1024, ge=1024, le=25 * 1024 * 1024)
+    max_video_bytes: int = Field(default=50 * 1024 * 1024, ge=1024, le=100 * 1024 * 1024)
+    video_affect_model_dir: str = ""
+    video_affect_device: Literal["cpu", "auto", "cuda"] = "cpu"
 
     @model_validator(mode="after")
     def require_https_for_production(self):

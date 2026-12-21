@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
 import secrets
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, Literal
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from uuid import uuid4
 
 import httpx
@@ -28,33 +30,54 @@ from app.response_enhancer import (
     enhance_multimodal_response,
     enhance_radar_claim_response,
     enhance_text_assessment_response,
+    enhance_video_response,
     enhance_voice_response,
     synthesize_multimodal_outputs,
 )
 
 from app.auth import (  # noqa: E402
     AssessmentRecordPayload,
+    ForgotPasswordPayload,
     LoginPayload,
     RegisterPayload,
+    ResetPasswordPayload,
     SendOtpPayload,
     VerifyOtpPayload,
+    cleanup_expired_auth_tokens,
+    cleanup_oauth_states,
     current_user,
     delete_assessments,
+    delete_image_analyses,
     delete_other_user_sessions,
+    delete_user_account,
     delete_user_sessions,
+    delete_video_analyses,
+    delete_voice_analyses,
+    get_platform_overview_stats,
     initialize_database,
     list_assessments,
+    list_image_analyses,
+    list_video_analyses,
+    list_voice_analyses,
     login,
     login_or_create_google_user,
     optional_csrf,
     optional_user,
+    pop_oauth_state,
     register,
+    request_password_reset,
     require_csrf,
+    reset_password_with_token,
     save_assessment,
+    save_image_analysis,
+    save_oauth_state,
+    save_video_analysis,
+    save_voice_analysis,
     send_registration_otp,
     update_user_profile,
     update_user_password,
     verify_otp_code,
+    verify_reset_token,
 )
 from starlette.concurrency import run_in_threadpool
 
@@ -104,7 +127,9 @@ class MultimodalRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
     text: str = Field(default="", max_length=2500)
-    modality: str = Field(pattern="^(textOnly|imageOnly|multimodal|triModal|textVoice|imageVoice|voiceOnly)$")
+    modality: str = Field(
+        pattern="^(textOnly|imageOnly|multimodal|triModal|textVoice|imageVoice|voiceOnly|videoOnly|textVideo|imageVideo|voiceVideo|quadModal|videoMultimodal)$"
+    )
     language: str = Field(default="ar", pattern="^(ar|en)$")
     visual_features: list[list[float]] | None = Field(default=None, max_length=512)
     acoustic_features: list[list[float]] | None = Field(default=None, max_length=512)
@@ -163,12 +188,15 @@ class AnalysisResponse(BaseModel):
 class MultimodalSynthesizeRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
-    modality: str = Field(pattern="^(textOnly|imageOnly|multimodal|triModal|textVoice|imageVoice|voiceOnly)$")
+    modality: str = Field(
+        pattern="^(textOnly|imageOnly|multimodal|triModal|textVoice|imageVoice|voiceOnly|videoOnly|textVideo|imageVideo|voiceVideo|quadModal|videoMultimodal)$"
+    )
     language: str = Field(default="ar", pattern="^(ar|en)$")
     text: str = Field(default="", max_length=2500)
     text_result: dict[str, Any] | None = None
     image_result: dict[str, Any] | None = None
     voice_result: dict[str, Any] | None = None
+    video_result: dict[str, Any] | None = None
 
 
 class MultimodalSynthesizeResponse(BaseModel):
@@ -246,6 +274,101 @@ class ImageAnalysisResponse(BaseModel):
     ai_enhanced: bool = False
 
 
+class VideoAnalysisResponse(BaseModel):
+    schema_version: str = "1.0"
+    request_id: str
+    status: Literal["ok", "no_signal"]
+    video_info: dict[str, Any]
+    visual_analysis: dict[str, Any]
+    ocr_analysis: dict[str, Any]
+    text_analysis: dict[str, Any] | None = None
+    audio_analysis: dict[str, Any] | None = None
+    disclaimer: dict[str, Any]
+    processing_ms: int
+    guidance: AnalysisGuidance | None = None
+    ai_enhanced: bool = False
+
+
+class VideoAffectProbabilities(BaseModel):
+    """Six facial-expression probabilities from the non-commercial research video affect model."""
+
+    angry: float
+    disgust: float
+    fear: float
+    happy: float
+    neutral: float
+    sad: float
+
+
+class VideoAffectModelInfo(BaseModel):
+    name: str
+    version: str
+    backbone: str
+    device: str
+    num_frames: int
+    labels: list[str]
+    classes: list[str]
+    checkpoint_epoch: int | None = None
+    corpus: str
+    test_accuracy: float | None = None
+    test_macro_f1: float | None = None
+    research_prototype: bool = True
+    non_commercial: bool = True
+    measures_facial_expression_only: bool = True
+    not_depression_detector: bool = True
+
+
+class VideoAffectDisclaimer(BaseModel):
+    """Mandatory non-commercial research & non-depression notice."""
+
+    research_prototype: bool = True
+    non_commercial: bool = True
+    non_diagnostic: bool = True
+    measures_facial_expression_only: bool = True
+    not_depression_detector: bool = True
+    note: str
+    note_ar: str
+    note_en: str
+
+
+class VideoAffectResponse(BaseModel):
+    """
+    Response for `POST /api/v1/analysis/video/affect`.
+    Research prototype, non-commercial use only: returns probabilities for 6 visible
+    facial expressions (angry, disgust, fear, happy, neutral, sad) — NOT depression.
+    """
+
+    schema_version: str = "1.0"
+    request_id: str
+    status: Literal["ok", "no_faces"]
+    top: str | None = None
+    top_probability: float | None = None
+    probabilities: VideoAffectProbabilities | None = None
+    angry: float | None = None
+    disgust: float | None = None
+    fear: float | None = None
+    happy: float | None = None
+    neutral: float | None = None
+    sad: float | None = None
+    sampled_frames: int
+    frames_with_faces: int
+    video_info: dict[str, Any]
+    model_info: VideoAffectModelInfo
+    disclaimer: VideoAffectDisclaimer
+    processing_ms: int
+
+
+class SystemOverviewResponse(BaseModel):
+    """Live runtime status, SQLite aggregate counts/latencies, and real checked-in model benchmarks."""
+
+    schema_version: str = "1.0"
+    request_id: str
+    live_data: bool = True
+    runtime: dict[str, Any]
+    usage: dict[str, Any]
+    benchmarks: dict[str, Any]
+
+
 class ProfilePayload(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
@@ -257,7 +380,7 @@ class ProfilePayload(BaseModel):
     def validate_avatar(cls, value: str | None) -> str | None:
         if not value:
             return None
-        if value.startswith("/avatars/notion-avatar-") and value.endswith(".png"):
+        if re.fullmatch(r"/avatars/notion-avatar-(?:0[1-9]|10)\.(?:png|webp)", value):
             return value
         if re.fullmatch(r"data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+", value):
             return value
@@ -285,6 +408,17 @@ def _safe_auth_path(path: str | None, next_path: str) -> str:
     return "/en/login" if next_path.startswith("/en") else "/ar/login"
 
 
+def _safe_display_filename(raw_name: str | None) -> str | None:
+    """Strip directory traversal segments and control chars before storing upload filenames in SQLite."""
+    if not raw_name:
+        return None
+    cleaned = re.sub(r"[\x00-\x1f\x7f]", "", raw_name.replace("\\", "/"))
+    base = Path(cleaned).name.strip()
+    if not base or base in (".", ".."):
+        return None
+    return base[:255]
+
+
 def error_response(status_code: int, code: str, message: str, request_id: str) -> JSONResponse:
     return JSONResponse(
         status_code=status_code,
@@ -295,12 +429,14 @@ def error_response(status_code: int, code: str, message: str, request_id: str) -
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     initialize_database()
+    cleanup_expired_auth_tokens()
     # Initialize Radar & Assessment NLP engines in threads so startup doesn't block the event loop.
     # If weights fail to load the services stay None and endpoints return 503.
-    import asyncio
     from salam_nlp.assessment.service import initialize_assessment_models
     from salam_nlp.image.service import initialize_image_models
     from salam_nlp.radar.service import initialize_radar
+    from salam_nlp.video.affect_service import initialize_video_affect_model
+    from salam_nlp.video.service import initialize_video_service
     from salam_nlp.voice.service import initialize_voice_model
 
     loop = asyncio.get_running_loop()
@@ -311,6 +447,8 @@ async def lifespan(_: FastAPI):
         initialize_assessment_models,
         initialize_voice_model,
         initialize_image_models,
+        initialize_video_affect_model,
+        initialize_video_service,
     ):
         await loop.run_in_executor(None, initializer)
     yield
@@ -340,6 +478,12 @@ async def content_free_request_logging(request: Request, call_next):
         response = error_response(500, "INTERNAL_ERROR", "Request could not be completed.", request_id)
     response.headers["X-Request-ID"] = request_id
     response.headers["Cache-Control"] = "no-store"
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(self), microphone=(self), geolocation=()")
+    if request.url.path not in ("/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"):
+        response.headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
     logger.info(
         "request_complete request_id=%s route=%s status=%s duration_ms=%d",
         request_id,
@@ -374,11 +518,15 @@ async def health():
 async def ready():
     from salam_nlp.assessment.service import get_assessment_service
     from salam_nlp.image.service import get_image_service
+    from salam_nlp.video.affect_service import get_video_affect_service
+    from salam_nlp.video.service import get_video_service
     from salam_nlp.voice.service import get_voice_service
 
     service = get_assessment_service()
     voice_service = get_voice_service()
     image_service = get_image_service()
+    video_affect_service = get_video_affect_service()
+    video_service = get_video_service()
     if service is None:
         return JSONResponse(status_code=503, content={"status": "not_ready", "reason": "MODEL_ARTIFACT_UNAVAILABLE"})
     return {
@@ -388,9 +536,242 @@ async def ready():
             "trimodal": service.has_trimodal,
             "voice_emotion": voice_service is not None,
             "image_analysis": image_service is not None,
+            "video_affect": video_affect_service is not None,
+            "video_analysis": video_service is not None,
         },
         "device": service.device_name,
     }
+
+
+def _read_checked_in_benchmarks(
+    assessment_service: Any,
+    video_affect_service: Any,
+    image_service: Any = None,
+) -> dict[str, Any]:
+    """Read real evaluated metrics and artifact specs directly from disk / loaded models."""
+    from pathlib import Path
+
+    api_dir = Path(__file__).resolve().parents[1]
+    repo_dir = api_dir.parent
+
+    # 1. Text assessment specs from loaded bundle (TF-IDF + TruncatedSVD + Calibrated LinearSVC)
+    text_bundle = getattr(assessment_service, "_text_bundle", None)
+    vec = getattr(text_bundle, "vectorizer", None)
+    svd = getattr(text_bundle, "svd", None)
+    clf = getattr(text_bundle, "classifier", None) or getattr(text_bundle, "model", None)
+    vocab = getattr(vec, "vocabulary_", None)
+    text_vocab_terms = len(vocab) if vocab is not None else None
+    svd_components = int(getattr(svd, "n_components", 0) or 0) or None
+    explained_var = getattr(svd, "explained_variance_ratio_", None)
+    svd_variance = round(float(explained_var.sum()), 4) if explained_var is not None else None
+    cv_folds = len(getattr(clf, "calibrated_classifiers_", []) or []) or None
+    ngram_range = list(getattr(vec, "ngram_range", (1, 2))) if vec is not None else None
+
+    text_eval_acc: float | None = None
+    text_eval_f1: float | None = None
+    text_eval_n: int | None = None
+    for candidate_eval in (
+        repo_dir / "colab_outputs-20261202T132502Z-1-001" / "colab_outputs" / "eval.json",
+        repo_dir / "aml-model-assets" / "arabic_text_eval" / "eval.json",
+    ):
+        if candidate_eval.is_file():
+            try:
+                tev = json.loads(candidate_eval.read_text(encoding="utf-8"))
+                combined = tev.get("combined") or {}
+                if isinstance(combined.get("accuracy"), (int, float)):
+                    text_eval_acc = float(combined["accuracy"])
+                    if isinstance(combined.get("macro_f1"), (int, float)):
+                        text_eval_f1 = float(combined["macro_f1"])
+                    if isinstance(combined.get("n"), int):
+                        text_eval_n = int(combined["n"])
+                    break
+            except (OSError, ValueError):
+                pass
+
+    text_bench: dict[str, Any] | None = None
+    if assessment_service is not None:
+        text_bench = {
+            "name": getattr(text_bundle, "model_name", "arabic-text-svc-calibrated"),
+            "embedding_model": getattr(text_bundle, "semantic_model_name", None),
+            "loaded": True,
+            "vocab_terms": text_vocab_terms,
+            "ngram_range": ngram_range,
+            "svd_components": svd_components,
+            "svd_explained_variance": svd_variance,
+            "cv_folds": cv_folds,
+            "trimodal_loaded": bool(getattr(assessment_service, "has_trimodal", False)),
+            "device": getattr(assessment_service, "device_name", "cpu"),
+            "accuracy": text_eval_acc,
+            "macro_f1": text_eval_f1,
+            "test_samples": text_eval_n,
+            "eval_report_available": text_eval_acc is not None,
+        }
+
+    # 2. Image analysis specs & official FER2013 card metrics (YuNet + ViT FER2013 + EasyOCR)
+    img_info = getattr(image_service, "model_info", {}) if image_service is not None else {}
+    fer_info = img_info.get("facial_expression") or {}
+    det_info = img_info.get("face_detector") or {}
+    ocr_info = img_info.get("ocr") or {}
+    vit_cache_dir = api_dir / ".cache" / "image_models" / "vit-face-expression"
+    vit_readme = vit_cache_dir / "README.md"
+    vit_test_acc: float | None = None
+    vit_val_acc: float | None = None
+    if vit_readme.is_file():
+        try:
+            readme_txt = vit_readme.read_text(encoding="utf-8")
+            m_test = re.search(r"Test set accuracy:\*\*\s*([0-9]+(?:\.[0-9]+)?)", readme_txt)
+            m_val = re.search(r"Validation set accuracy:\*\*\s*([0-9]+(?:\.[0-9]+)?)", readme_txt)
+            if m_test:
+                vit_test_acc = float(m_test.group(1))
+            if m_val:
+                vit_val_acc = float(m_val.group(1))
+        except (OSError, ValueError):
+            pass
+
+    image_bench: dict[str, Any] | None = None
+    if image_service is not None:
+        image_bench = {
+            "name": fer_info.get("name") or "trpakov/vit-face-expression",
+            "detector": det_info.get("name") or "opencv/face_detection_yunet",
+            "ocr_languages": list(ocr_info.get("languages") or ["ar", "en"]),
+            "classes": len(fer_info.get("classes") or []),
+            "class_names": list(fer_info.get("classes") or []),
+            "device": fer_info.get("device") or "cpu",
+            "dataset": "FER2013",
+            "accuracy": vit_test_acc,
+            "val_accuracy": vit_val_acc,
+            "eval_report_available": vit_test_acc is not None,
+        }
+    else:
+        vit_cfg_path = vit_cache_dir / "config.json"
+        if vit_cfg_path.is_file():
+            try:
+                vit_cfg = json.loads(vit_cfg_path.read_text(encoding="utf-8"))
+                id2label = vit_cfg.get("id2label") or {}
+                class_names = [str(id2label[k]) for k in sorted(id2label.keys(), key=lambda x: int(x))]
+                image_bench = {
+                    "name": "trpakov/vit-face-expression",
+                    "detector": "opencv/face_detection_yunet",
+                    "ocr_languages": ["ar", "en"],
+                    "classes": len(class_names),
+                    "class_names": class_names,
+                    "device": "cpu",
+                    "dataset": "FER2013",
+                    "accuracy": vit_test_acc,
+                    "val_accuracy": vit_val_acc,
+                    "eval_report_available": vit_test_acc is not None,
+                }
+            except (OSError, ValueError):
+                pass
+
+    # 3. Radar verified evidence KB item count
+    radar_kb_path = api_dir / "salam_nlp" / "radar" / "artifacts" / "evidence_kb.json"
+    radar_evidence_items: int | None = None
+    if radar_kb_path.is_file():
+        try:
+            kb_data = json.loads(radar_kb_path.read_text(encoding="utf-8"))
+            if isinstance(kb_data, list):
+                radar_evidence_items = len(kb_data)
+        except (OSError, ValueError):
+            pass
+
+    # 4. Video facial-affect held-out eval metrics (amal-video-affect/eval.json)
+    video_affect_bench: dict[str, Any] | None = None
+    affect_eval_path = repo_dir / "aml-model-assets" / "amal-video-affect" / "eval.json"
+    if affect_eval_path.is_file():
+        try:
+            ev = json.loads(affect_eval_path.read_text(encoding="utf-8"))
+            combined = ev.get("combined") or {}
+            video_affect_bench = {
+                "name": "amal-video-affect v0.1",
+                "accuracy": combined.get("accuracy"),
+                "macro_f1": combined.get("macro_f1"),
+                "test_clips": combined.get("n"),
+                "classes": len(combined.get("labels") or []),
+                "corpus": "RAVDESS (held-out actors 03, 04, 12, 15)",
+                "device": getattr(video_affect_service, "device", "cpu") if video_affect_service is not None else "cpu",
+                "research_non_commercial": True,
+                "measures_facial_expression_only": True,
+                "not_depression_detector": True,
+            }
+        except (OSError, ValueError):
+            pass
+
+    # 5. Voice emotion evaluation report (model_voice_export/evaluation_report.json)
+    voice_bench: dict[str, Any] | None = None
+    voice_report_path = (
+        repo_dir / "aml-model-assets" / "model_voice_export" / "model_voice_export" / "evaluation_report.json"
+    )
+    if voice_report_path.is_file():
+        try:
+            vr = json.loads(voice_report_path.read_text(encoding="utf-8"))
+            final_test = vr.get("final_test") or {}
+            voice_bench = {
+                "name": vr.get("model_version") or "model-voice-v1",
+                "accuracy": final_test.get("accuracy"),
+                "macro_f1": final_test.get("macro_f1"),
+                "clean_rows": vr.get("clean_rows"),
+                "dataset_rows": vr.get("dataset_rows"),
+                "classes": len(vr.get("class_counts") or {}),
+                "label_source": vr.get("label_source") or "HuBERT pseudo-labels",
+                "research_prototype": True,
+            }
+        except (OSError, ValueError):
+            pass
+
+    return {
+        "text_vocab_terms": text_vocab_terms,
+        "radar_evidence_items": radar_evidence_items,
+        "text_assessment": text_bench,
+        "image_analysis": image_bench,
+        "video_affect": video_affect_bench,
+        "voice_emotion": voice_bench,
+    }
+
+
+@app.get("/api/v1/system/overview", response_model=SystemOverviewResponse)
+async def system_overview(request: Request):
+    """Return live runtime model status, anonymous SQLite counts/latencies, and real evaluated model benchmarks."""
+    from salam_nlp.assessment.service import get_assessment_service
+    from salam_nlp.image.service import get_image_service
+    from salam_nlp.radar.service import get_radar_service
+    from salam_nlp.video.affect_service import get_video_affect_service
+    from salam_nlp.video.service import get_video_service
+    from salam_nlp.voice.service import get_voice_service
+
+    request_id = request.state.request_id
+    assessment_svc = get_assessment_service()
+    voice_svc = get_voice_service()
+    image_svc = get_image_service()
+    video_affect_svc = get_video_affect_service()
+    video_svc = get_video_service()
+    radar_svc = get_radar_service()
+
+    models_map = {
+        "text_assessment": assessment_svc is not None,
+        "trimodal": bool(assessment_svc and assessment_svc.has_trimodal),
+        "voice_emotion": voice_svc is not None,
+        "image_analysis": image_svc is not None,
+        "video_affect": video_affect_svc is not None,
+        "video_analysis": video_svc is not None,
+        "radar": radar_svc is not None,
+    }
+    models_loaded = sum(1 for loaded in models_map.values() if loaded)
+    usage = await run_in_threadpool(get_platform_overview_stats)
+    benchmarks = _read_checked_in_benchmarks(assessment_svc, video_affect_svc, image_svc)
+
+    return SystemOverviewResponse(
+        request_id=request_id,
+        live_data=True,
+        runtime={
+            "device": assessment_svc.device_name if assessment_svc is not None else "cpu",
+            "models_loaded": models_loaded,
+            "models_total": len(models_map),
+            "models": models_map,
+        },
+        usage=usage,
+        benchmarks=benchmarks,
+    )
 
 
 @app.post("/api/v1/auth/send-otp")
@@ -402,7 +783,7 @@ async def auth_send_otp(request: Request, payload: SendOtpPayload):
 @app.post("/api/v1/auth/verify-otp")
 @limiter.limit("20/minute")
 async def auth_verify_otp(request: Request, payload: VerifyOtpPayload):
-    valid = verify_otp_code(payload.email, payload.code)
+    valid = await run_in_threadpool(verify_otp_code, payload.email, payload.code)
     if not valid:
         raise HTTPException(
             status_code=400,
@@ -414,21 +795,18 @@ async def auth_verify_otp(request: Request, payload: VerifyOtpPayload):
 @app.post("/api/v1/auth/register")
 @limiter.limit("5/minute")
 async def auth_register(request: Request, payload: RegisterPayload, response: Response):
-    return register(payload, response)
+    return await run_in_threadpool(register, payload, response)
 
 
 @app.post("/api/v1/auth/login")
 @limiter.limit("5/minute")
 async def auth_login(request: Request, payload: LoginPayload, response: Response):
-    return login(payload, response)
+    return await run_in_threadpool(login, payload, response)
 
 
 @app.get("/api/v1/auth/providers")
 async def auth_providers():
     return {"google": settings.google_auth_enabled}
-
-
-_GOOGLE_OAUTH_SESSIONS: dict[str, dict] = {}
 
 
 @app.get("/api/v1/auth/google/start")
@@ -442,10 +820,12 @@ async def auth_google_start(request: Request, next: str = "/ar/assessment", form
             status_code=303,
         )
 
-    # Determine originating frontend host (handles localhost vs 127.0.0.1 dynamically)
+    # In non-production, allow localhost dev origin when Referer or Host hostname is literally localhost.
     referer = request.headers.get("referer") or ""
     host_header = request.headers.get("host") or ""
-    if "localhost" in referer or "localhost" in host_header:
+    referer_host = (urlsplit(referer).hostname or "").lower()
+    request_host = host_header.split(":", 1)[0].lower()
+    if settings.env != "production" and (referer_host == "localhost" or request_host == "localhost"):
         origin_frontend = "http://localhost:5173"
         origin_redirect = "http://localhost:5173/api/v1/auth/google/callback"
     else:
@@ -455,15 +835,8 @@ async def auth_google_start(request: Request, next: str = "/ar/assessment", form
     state = secrets.token_urlsafe(32)
     nonce = secrets.token_urlsafe(32)
 
-    # Save session server-side as resilient fallback if cookies are partitioned/lost across localhost vs 127.0.0.1
-    _GOOGLE_OAUTH_SESSIONS[state] = {
-        "nonce": nonce,
-        "next": next_path,
-        "form": auth_path,
-        "frontend": origin_frontend,
-        "redirect": origin_redirect,
-        "time": time.time(),
-    }
+    cleanup_oauth_states()
+    save_oauth_state(state, nonce, next_path, auth_path, origin_frontend, origin_redirect)
 
     query = urlencode({
         "client_id": settings.google_client_id,
@@ -492,21 +865,18 @@ async def auth_google_start(request: Request, next: str = "/ar/assessment", form
 @app.get("/api/v1/auth/google/callback")
 @limiter.limit("10/minute")
 async def auth_google_callback(request: Request, code: str = "", state: str = "", error: str = ""):
-    # Cleanup expired sessions (> 15 mins)
-    now_ts = time.time()
-    for k, v in list(_GOOGLE_OAUTH_SESSIONS.items()):
-        if now_ts - v.get("time", 0) > 900:
-            _GOOGLE_OAUTH_SESSIONS.pop(k, None)
+    cleanup_oauth_states()
+    session_info = pop_oauth_state(state) if state else {}
 
-    session_info = _GOOGLE_OAUTH_SESSIONS.pop(state, {})
-
-    next_path = _safe_return_path(request.cookies.get("amal_google_next") or session_info.get("next"))
-    auth_path = _safe_auth_path(request.cookies.get("amal_google_form") or session_info.get("form"), next_path)
-    frontend_base = session_info.get("frontend") or settings.frontend_url.rstrip("/")
-    redirect_uri_used = session_info.get("redirect") or settings.google_redirect_uri
+    next_path = _safe_return_path(request.cookies.get("amal_google_next") or session_info.get("next_path"))
+    auth_path = _safe_auth_path(request.cookies.get("amal_google_form") or session_info.get("auth_path"), next_path)
+    frontend_base = session_info.get("frontend_base") or settings.frontend_url.rstrip("/")
+    redirect_uri_used = session_info.get("redirect_uri") or settings.google_redirect_uri
 
     state_cookie = request.cookies.get("amal_google_state", "")
-    nonce_cookie = request.cookies.get("amal_google_nonce", "") or session_info.get("nonce", "")
+    nonce_cookie = request.cookies.get("amal_google_nonce", "") or (
+        session_info.get("nonce", "") if settings.env != "production" and not state_cookie else ""
+    )
 
     def failed(code_name: str):
         response = RedirectResponse(frontend_base.rstrip("/") + auth_path + "?auth_error=" + code_name, status_code=303)
@@ -518,11 +888,15 @@ async def auth_google_callback(request: Request, code: str = "", state: str = ""
     if error:
         return failed("GOOGLE_CANCELLED")
 
-    # Validate state: either valid state_cookie or valid server-side session
-    is_valid_state = bool(
-        (state_cookie and secrets.compare_digest(state, state_cookie))
-        or session_info
-    )
+    # In production, enforce cookie-bound state to prevent Login CSRF.
+    # In non-production, allow SQLite-backed session_info fallback only when cookies were lost across localhost vs 127.0.0.1.
+    if settings.env == "production":
+        is_valid_state = bool(state_cookie and secrets.compare_digest(state, state_cookie))
+    else:
+        is_valid_state = bool(
+            (state_cookie and secrets.compare_digest(state, state_cookie))
+            or (not state_cookie and session_info)
+        )
     if not code or not state or not is_valid_state:
         return failed("GOOGLE_STATE_INVALID")
 
@@ -552,9 +926,9 @@ async def auth_google_callback(request: Request, code: str = "", state: str = ""
             )
         except Exception as verify_err:
             if settings.env == "production":
-                logger.warning("verify_oauth2_token failed in production (%s)", verify_err)
+                logger.warning("verify_oauth2_token failed in production (%s)", type(verify_err).__name__)
                 return failed("GOOGLE_IDENTITY_INVALID")
-            logger.warning("verify_oauth2_token failed (%s), inspecting direct token payload", verify_err)
+            logger.warning("verify_oauth2_token failed (%s), inspecting direct token payload", type(verify_err).__name__)
             import jwt
             identity = jwt.decode(
                 token_data.get("id_token", ""),
@@ -566,7 +940,12 @@ async def auth_google_callback(request: Request, code: str = "", state: str = ""
                 logger.error("Token aud/iss mismatch: aud=%s, iss=%s", aud, iss)
                 return failed("GOOGLE_IDENTITY_INVALID")
 
-        if (nonce_cookie and identity.get("nonce") != nonce_cookie) or identity.get("email_verified") is not True:
+        nonce_valid = (
+            bool(nonce_cookie and secrets.compare_digest(str(identity.get("nonce") or ""), nonce_cookie))
+            if settings.env == "production"
+            else (not nonce_cookie or secrets.compare_digest(str(identity.get("nonce") or ""), nonce_cookie))
+        )
+        if not nonce_valid or identity.get("email_verified") is not True:
             return failed("GOOGLE_IDENTITY_INVALID")
         subject = identity.get("sub", "")
         email = identity.get("email", "")
@@ -583,13 +962,13 @@ async def auth_google_callback(request: Request, code: str = "", state: str = ""
     except ValueError as exception:
         if str(exception) == "GOOGLE_ACCOUNT_CONFLICT":
             return failed("GOOGLE_ACCOUNT_CONFLICT")
-        logger.exception("google_auth_failed ValueError: %s", exception)
+        logger.warning("google_auth_failed (%s)", type(exception).__name__)
         return failed("GOOGLE_AUTH_FAILED")
     except (httpx.HTTPError, KeyError, TypeError) as exception:
-        logger.exception("google_auth_failed HTTP/Key/Type: %s", exception)
+        logger.warning("google_auth_failed (%s)", type(exception).__name__)
         return failed("GOOGLE_AUTH_FAILED")
     except Exception as exception:
-        logger.exception("google_auth_failed Exception: %s", exception)
+        logger.warning("google_auth_failed (%s)", type(exception).__name__)
         return failed("GOOGLE_AUTH_FAILED")
 
 
@@ -598,28 +977,56 @@ async def auth_me(request: Request, response: Response, user: dict = Depends(cur
     csrf_token = request.cookies.get("amal_csrf") if request else None
     if not csrf_token:
         csrf_token = secrets.token_urlsafe(32)
-        response.set_cookie("amal_csrf", csrf_token, httponly=False, secure=settings.env == "production", samesite="strict", path="/", max_age=30 * 24 * 60 * 60)
+        response.set_cookie("amal_csrf", csrf_token, httponly=False, secure=settings.env == "production", samesite="lax", path="/", max_age=30 * 24 * 60 * 60)
     return {"user": user, "csrf_token": csrf_token}
 
 
 @app.patch("/api/v1/auth/profile")
 async def auth_update_profile(payload: ProfilePayload, user: dict = Depends(current_user), _: None = Depends(require_csrf)):
-    return {"user": update_user_profile(user["id"], payload.name, payload.avatar)}
+    updated = await run_in_threadpool(update_user_profile, user["id"], payload.name, payload.avatar)
+    return {"user": updated}
 
 
 @app.post("/api/v1/auth/password")
 async def auth_change_password(request: Request, payload: PasswordChangePayload, user: dict = Depends(current_user), _: None = Depends(require_csrf)):
-    update_user_password(user["id"], payload.current_password, payload.new_password)
-    delete_other_user_sessions(user["id"], request.cookies.get("amal_session"))
+    await run_in_threadpool(update_user_password, user["id"], payload.current_password, payload.new_password)
+    await run_in_threadpool(delete_other_user_sessions, user["id"], request.cookies.get("amal_session"))
     return {"status": "updated"}
+
+
+@app.post("/api/v1/auth/forgot-password")
+@limiter.limit("5/minute")
+async def auth_forgot_password(request: Request, payload: ForgotPasswordPayload):
+    return await run_in_threadpool(request_password_reset, payload.email, payload.language)
+
+
+@app.get("/api/v1/auth/reset-password/verify")
+@limiter.limit("20/minute")
+async def auth_verify_reset_token(request: Request, token: str = ""):
+    return {"valid": verify_reset_token(token)}
+
+
+@app.post("/api/v1/auth/reset-password")
+@limiter.limit("10/minute")
+async def auth_reset_password(request: Request, payload: ResetPasswordPayload):
+    await run_in_threadpool(reset_password_with_token, payload.token, payload.new_password)
+    return {"status": "reset"}
 
 
 @app.post("/api/v1/auth/logout")
 async def auth_logout(request: Request, response: Response, user: dict = Depends(current_user), _: None = Depends(require_csrf)):
-    delete_user_sessions(user["id"], request.cookies.get("amal_session"))
-    response.delete_cookie("amal_session", path="/", httponly=True, secure=settings.env == "production", samesite="strict")
-    response.delete_cookie("amal_csrf", path="/", secure=settings.env == "production", samesite="strict")
+    await run_in_threadpool(delete_user_sessions, user["id"], request.cookies.get("amal_session"))
+    response.delete_cookie("amal_session", path="/", httponly=True, secure=settings.env == "production", samesite="lax")
+    response.delete_cookie("amal_csrf", path="/", secure=settings.env == "production", samesite="lax")
     return {"status": "ok"}
+
+
+@app.delete("/api/v1/auth/account")
+async def auth_delete_account(response: Response, user: dict = Depends(current_user), _: None = Depends(require_csrf)):
+    counts = await run_in_threadpool(delete_user_account, user["id"])
+    response.delete_cookie("amal_session", path="/", httponly=True, secure=settings.env == "production", samesite="lax")
+    response.delete_cookie("amal_csrf", path="/", secure=settings.env == "production", samesite="lax")
+    return {"status": "deleted", "counts": counts}
 
 
 @app.get("/api/v1/assessments")
@@ -630,6 +1037,36 @@ async def assessment_history(user: dict = Depends(current_user)):
 @app.delete("/api/v1/assessments")
 async def clear_assessment_history(user: dict = Depends(current_user), _: None = Depends(require_csrf)):
     return {"deleted": delete_assessments(user["id"])}
+
+
+@app.get("/api/v1/voice-analyses")
+async def voice_analysis_history(user: dict = Depends(current_user)):
+    return {"voice_analyses": list_voice_analyses(user["id"])}
+
+
+@app.delete("/api/v1/voice-analyses")
+async def clear_voice_analysis_history(user: dict = Depends(current_user), _: None = Depends(require_csrf)):
+    return {"deleted": delete_voice_analyses(user["id"])}
+
+
+@app.get("/api/v1/image-analyses")
+async def image_analysis_history(user: dict = Depends(current_user)):
+    return {"image_analyses": list_image_analyses(user["id"])}
+
+
+@app.delete("/api/v1/image-analyses")
+async def clear_image_analysis_history(user: dict = Depends(current_user), _: None = Depends(require_csrf)):
+    return {"deleted": delete_image_analyses(user["id"])}
+
+
+@app.get("/api/v1/video-analyses")
+async def video_analysis_history(user: dict = Depends(current_user)):
+    return {"video_analyses": list_video_analyses(user["id"])}
+
+
+@app.delete("/api/v1/video-analyses")
+async def clear_video_analysis_history(user: dict = Depends(current_user), _: None = Depends(require_csrf)):
+    return {"deleted": delete_video_analyses(user["id"])}
 
 
 @app.post("/api/v1/analysis/text", response_model=AnalysisResponse)
@@ -668,7 +1105,6 @@ async def analyze_text(request: Request, payload: AnalysisRequest, user: dict = 
         save_assessment(user["id"], AssessmentRecordPayload(text=payload.text, answers=payload.answers, language=payload.language), "inference_failed")
         return error_response(503, "MODEL_INFERENCE_FAILED", "Text analysis could not be completed.", request_id)
 
-    save_assessment(user["id"], AssessmentRecordPayload(text=payload.text, answers=payload.answers, language=payload.language), result["status"])
     result = await enhance_text_assessment_response(
         result,
         text=payload.text,
@@ -689,7 +1125,14 @@ async def analyze_text(request: Request, payload: AnalysisRequest, user: dict = 
         model_info=result["model_info"],
         ai_enhanced=bool(result.get("ai_enhanced", False)),
     )
-    return JSONResponse(status_code=200, content=response_payload.model_dump())
+    dumped = response_payload.model_dump()
+    save_assessment(
+        user["id"],
+        AssessmentRecordPayload(text=payload.text, answers=payload.answers, language=payload.language),
+        result["status"],
+        result=dumped,
+    )
+    return JSONResponse(status_code=200, content=dumped)
 
 
 @app.post("/api/v1/analysis/claims")
@@ -816,7 +1259,13 @@ async def synthesize_multimodal(
     _: None = Depends(require_csrf),
 ):
     request_id = request.state.request_id
-    if not payload.text.strip() and not payload.text_result and not payload.image_result and not payload.voice_result:
+    if (
+        not payload.text.strip()
+        and not payload.text_result
+        and not payload.image_result
+        and not payload.voice_result
+        and not payload.video_result
+    ):
         return error_response(422, "INVALID_REQUEST", "At least one modality result is required.", request_id)
     synthesized = await synthesize_multimodal_outputs(
         modality=payload.modality,
@@ -825,6 +1274,7 @@ async def synthesize_multimodal(
         text_result=payload.text_result,
         image_result=payload.image_result,
         voice_result=payload.voice_result,
+        video_result=payload.video_result,
         request_id=request_id,
     )
     return MultimodalSynthesizeResponse(request_id=request_id, **synthesized)
@@ -898,7 +1348,9 @@ async def analyze_voice(
         request_id=request_id,
     )
     response_payload = VoiceAnalysisResponse(request_id=request_id, **result)
-    return JSONResponse(status_code=200, content=response_payload.model_dump())
+    dumped = response_payload.model_dump()
+    save_voice_analysis(user["id"], request_id, _safe_display_filename(audio.filename), voice_lang, dumped)
+    return JSONResponse(status_code=200, content=dumped)
 
 
 @app.post("/api/v1/analysis/image", response_model=ImageAnalysisResponse)
@@ -974,6 +1426,182 @@ async def analyze_image(
         request_id=request_id,
     )
     response_payload = ImageAnalysisResponse(request_id=request_id, **result)
+    dumped = response_payload.model_dump()
+    save_image_analysis(user["id"], request_id, _safe_display_filename(image.filename), language, dumped)
+    return JSONResponse(status_code=200, content=dumped)
+
+
+@app.post("/api/v1/analysis/video", response_model=VideoAnalysisResponse)
+@limiter.limit(settings.rate_limit)
+async def analyze_video(
+    request: Request,
+    video: UploadFile = File(...),
+    language: Literal["ar", "en"] = Form("ar"),
+    user: dict = Depends(current_user),
+    _: None = Depends(require_csrf),
+):
+    from salam_nlp.video.service import (
+        InvalidVideoError,
+        UnsupportedVideoFormatError,
+        VideoTooLongError,
+        get_video_service,
+    )
+
+    request_id = request.state.request_id
+    service = get_video_service()
+    if service is None:
+        await video.close()
+        return error_response(
+            503,
+            "MODEL_UNAVAILABLE",
+            "Video analysis is temporarily unavailable because the underlying media models are not loaded.",
+            request_id,
+        )
+
+    max_bytes = settings.max_video_bytes
+    chunks: list[bytes] = []
+    total_bytes = 0
+    chunk_size = 64 * 1024
+    try:
+        while True:
+            chunk = await video.read(chunk_size)
+            if not chunk:
+                break
+            total_bytes += len(chunk)
+            if total_bytes > max_bytes:
+                return error_response(
+                    413,
+                    "VIDEO_TOO_LARGE",
+                    "Uploaded video exceeds the maximum allowed size of 50 MB.",
+                    request_id,
+                )
+            chunks.append(chunk)
+    finally:
+        await video.close()
+
+    video_bytes = b"".join(chunks)
+    if not video_bytes:
+        return error_response(422, "INVALID_VIDEO", "Uploaded video file is empty.", request_id)
+
+    try:
+        result = await run_in_threadpool(
+            service.analyze_video_bytes,
+            video_bytes,
+            video.filename,
+            video.content_type,
+            language,
+        )
+    except UnsupportedVideoFormatError as exc:
+        return error_response(415, "UNSUPPORTED_VIDEO_FORMAT", str(exc), request_id)
+    except VideoTooLongError as exc:
+        return error_response(422, "VIDEO_TOO_LONG", str(exc), request_id)
+    except InvalidVideoError as exc:
+        return error_response(422, "INVALID_VIDEO", str(exc), request_id)
+    except RuntimeError:
+        return error_response(
+            503,
+            "MODEL_UNAVAILABLE",
+            "Video analysis is temporarily unavailable because no visual or voice model is loaded.",
+            request_id,
+        )
+    except Exception:
+        logger.error("video_inference_failed request_id=%s", request_id)
+        return error_response(503, "MODEL_INFERENCE_FAILED", "Video analysis could not be completed.", request_id)
+
+    result = await enhance_video_response(
+        result,
+        language=language,
+        request_id=request_id,
+    )
+    response_payload = VideoAnalysisResponse(request_id=request_id, **result)
+    dumped = response_payload.model_dump()
+    save_video_analysis(user["id"], request_id, _safe_display_filename(video.filename), language, dumped)
+    return JSONResponse(status_code=200, content=dumped)
+
+
+@app.post("/api/v1/analysis/video/affect", response_model=VideoAffectResponse)
+@limiter.limit(settings.rate_limit)
+async def analyze_video_affect(
+    request: Request,
+    video: UploadFile = File(...),
+    language: Literal["ar", "en"] = Form("ar"),
+    user: dict = Depends(current_user),
+    _: None = Depends(require_csrf),
+):
+    """
+    Analyze a video clip on CPU and return the 6 facial-expression probabilities
+    (`angry`, `disgust`, `fear`, `happy`, `neutral`, `sad`) using `amal-video-affect`.
+
+    Non-commercial research prototype ONLY: measures visible facial expression,
+    NOT depression and NOT a clinical diagnosis.
+    """
+    from salam_nlp.video.affect_service import get_video_affect_service
+    from salam_nlp.video.service import (
+        InvalidVideoError,
+        UnsupportedVideoFormatError,
+        VideoTooLongError,
+    )
+
+    request_id = request.state.request_id
+    service = get_video_affect_service()
+    if service is None:
+        await video.close()
+        return error_response(
+            503,
+            "MODEL_UNAVAILABLE",
+            "Video facial-affect analysis is temporarily unavailable because the model is not loaded.",
+            request_id,
+        )
+
+    max_bytes = settings.max_video_bytes
+    chunks: list[bytes] = []
+    total_bytes = 0
+    chunk_size = 64 * 1024
+    try:
+        while True:
+            chunk = await video.read(chunk_size)
+            if not chunk:
+                break
+            total_bytes += len(chunk)
+            if total_bytes > max_bytes:
+                return error_response(
+                    413,
+                    "VIDEO_TOO_LARGE",
+                    "Uploaded video exceeds the maximum allowed size of 50 MB.",
+                    request_id,
+                )
+            chunks.append(chunk)
+    finally:
+        await video.close()
+
+    video_bytes = b"".join(chunks)
+    if not video_bytes:
+        return error_response(422, "INVALID_VIDEO", "Uploaded video file is empty.", request_id)
+
+    try:
+        result = await run_in_threadpool(
+            service.analyze_video_bytes,
+            video_bytes,
+            video.filename,
+            video.content_type,
+            language,
+        )
+    except UnsupportedVideoFormatError as exc:
+        return error_response(415, "UNSUPPORTED_VIDEO_FORMAT", str(exc), request_id)
+    except VideoTooLongError as exc:
+        return error_response(422, "VIDEO_TOO_LONG", str(exc), request_id)
+    except InvalidVideoError as exc:
+        return error_response(422, "INVALID_VIDEO", str(exc), request_id)
+    except Exception:
+        logger.error("video_affect_inference_failed request_id=%s", request_id)
+        return error_response(
+            503,
+            "MODEL_INFERENCE_FAILED",
+            "Video facial-affect analysis could not be completed.",
+            request_id,
+        )
+
+    response_payload = VideoAffectResponse(request_id=request_id, **result)
     return JSONResponse(status_code=200, content=response_payload.model_dump())
 
 
@@ -983,6 +1611,9 @@ async def _request_sovereign_completion(
     *,
     timeout: float = 45.0,
     temperature: float | None = None,
+    max_tokens: int | None = None,
+    enable_thinking: bool = False,
+    allow_reasoning_fallback: bool = False,
 ) -> tuple[str | None, JSONResponse | None]:
     """Send a chat completion request to the configured SovereignEG provider."""
     if not settings.sovereign_api_key:
@@ -1003,15 +1634,33 @@ async def _request_sovereign_completion(
     }
     if temperature is not None:
         body["temperature"] = temperature
+    if max_tokens is not None:
+        body["max_tokens"] = max_tokens
+    if not enable_thinking:
+        body["chat_template_kwargs"] = {"enable_thinking": False}
 
     try:
+        response = None
         async with httpx.AsyncClient(timeout=timeout) as client:
-            response = await client.post(
-                f"{settings.sovereign_base_url.rstrip('/')}/chat/completions",
-                headers=headers,
-                json=body,
-            )
+            for attempt in range(2):
+                response = await client.post(
+                    f"{settings.sovereign_base_url.rstrip('/')}/chat/completions",
+                    headers=headers,
+                    json=body,
+                )
+                if response.status_code == 429 and attempt == 0:
+                    logger.warning("SovereignEG busy (429); retrying once request_id=%s", request_id)
+                    await asyncio.sleep(1.5)
+                    continue
+                break
 
+        assert response is not None
+        if response.status_code == 402:
+            logger.error("SovereignEG quota exhausted: status=402 request_id=%s", request_id)
+            return None, error_response(402, "UPSTREAM_QUOTA_EXCEEDED", "AI provider credit balance is exhausted.", request_id)
+        if response.status_code == 429:
+            logger.warning("SovereignEG rate limited: status=429 request_id=%s", request_id)
+            return None, error_response(429, "UPSTREAM_BUSY", "The AI service is busy right now. Please try again in a few seconds.", request_id)
         if response.status_code != 200:
             logger.error("SovereignEG API error: status=%s", response.status_code)
             return None, error_response(502, "UPSTREAM_ERROR", "The AI service encountered an error.", request_id)
@@ -1022,8 +1671,11 @@ async def _request_sovereign_completion(
 
         msg = choices[0].get("message", {})
         content = _strip_reasoning_tags(msg.get("content") or "")
-        if not content:
+        if not content and allow_reasoning_fallback:
             content = _strip_reasoning_tags(msg.get("reasoning_content") or "")
+        if not content:
+            logger.warning("SovereignEG returned empty visible content request_id=%s", request_id)
+            return None, error_response(502, "UPSTREAM_EMPTY", "Empty response from AI provider.", request_id)
         return content, None
     except Exception:
         logger.exception("SovereignEG request failed request_id=%s", request_id)
@@ -1070,6 +1722,8 @@ async def _request_parsed_sovereign(
     temperature: float,
     parse_log_label: str,
     parse_error_message: str,
+    max_tokens: int | None = None,
+    enable_thinking: bool = False,
 ):
     for attempt in range(2):
         raw_text, err = await _request_sovereign_completion(
@@ -1077,6 +1731,8 @@ async def _request_parsed_sovereign(
             request_id,
             timeout=timeout,
             temperature=temperature,
+            max_tokens=max_tokens,
+            enable_thinking=enable_thinking,
         )
         if err is not None:
             return None, err
@@ -1115,13 +1771,15 @@ def _extract_json_object(raw_text: str) -> dict | None:
 @limiter.limit(settings.rate_limit)
 async def assistant_message(request: Request, payload: AssistantRequest, user: dict | None = Depends(optional_user), _: None = Depends(optional_csrf)):
     system_prompt = (
-        "أنت مساعد أمل (AMAL Assistant)، مساعد ذكي وداعم يقدم إجابات دقيقة ومفيدة ولطيفة باللغة التي يخاطبك بها المستخدم (العربية أو الإنجليزية). "
-        "في سياق المنصة، تقدم الدعم والتوعية وتوضح أنك أداة توعية ولست بديلاً عن الطبيب النفسي أو الاستشارة الطبية المتخصصة. "
-        "في المواضيع العامة الأخرى (مثل الأنشطة، الأسئلة العامة، الاستفسارات اليومية)، أجب بشكل مباشر وودود وممتع ومفيد."
+        "أنت مساعد أمل (AMAL Assistant)، مساعد ذكي وداعم من منصة أمل المصرية للوعي النفسي. "
+        "تحدث دائماً باللهجة المصرية الودودة أو العربية الفصحى المبسطة والواضحة — لا تستخدم اللهجة الخليجية (مثل شلون أو فيك أو لك) ولا تكتب أي تفكير داخلي أو تحليل لرسالة المستخدم. "
+        "في مواضيع الصحة النفسية والمنصة، قدّم توعية هادئة ووضّح أنك أداة توعية ولست طبيباً أو أداة تشخيص. "
+        "في الأسئلة اليومية والعامة، أجب بشكل مباشر وودود وطبيعي."
         if payload.language == "ar"
         else (
             "You are AMAL Assistant, an intelligent, empathetic, and supportive AI companion. "
             "Answer clearly, helpfully, and warmly in the user's language. "
+            "Never expose internal reasoning or meta-commentary. "
             "For platform and mental health topics, provide educational awareness and clarify that you are not a clinical tool. "
             "For general inquiries, be helpful, natural, and engaging."
         )
@@ -1132,7 +1790,14 @@ async def assistant_message(request: Request, payload: AssistantRequest, user: d
         messages.append({"role": turn.role, "content": turn.text})
     messages.append({"role": "user", "content": payload.message})
 
-    answer, err = await _request_sovereign_completion(messages, request.state.request_id, timeout=45.0)
+    answer, err = await _request_sovereign_completion(
+        messages,
+        request.state.request_id,
+        timeout=30.0,
+        max_tokens=1200,
+        enable_thinking=False,
+        allow_reasoning_fallback=False,
+    )
     if err is not None:
         return err
     return {"text": answer, "request_id": request.state.request_id}
@@ -1180,10 +1845,11 @@ async def generate_mindful_tips_endpoint(
         ],
         request.state.request_id,
         _extract_json_array,
-        timeout=75.0,
+        timeout=30.0,
         temperature=0.75,
         parse_log_label="tips",
         parse_error_message="Failed to parse generated tips.",
+        max_tokens=700,
     )
     if err is not None:
         return err
@@ -1259,10 +1925,11 @@ async def generate_awareness_article_endpoint(
         ],
         request.state.request_id,
         _parse_valid_awareness_article,
-        timeout=60.0,
+        timeout=35.0,
         temperature=0.7,
         parse_log_label="awareness article",
         parse_error_message="Failed to parse generated article.",
+        max_tokens=1100,
     )
     if err is not None:
         return err
@@ -1312,10 +1979,11 @@ async def generate_awareness_myths_endpoint(
         ],
         request.state.request_id,
         _extract_json_array,
-        timeout=60.0,
+        timeout=25.0,
         temperature=0.7,
         parse_log_label="awareness myths",
         parse_error_message="Failed to parse generated myths.",
+        max_tokens=600,
     )
     if err is not None:
         return err

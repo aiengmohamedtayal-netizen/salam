@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import warnings
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 import joblib
@@ -132,9 +133,23 @@ class SalamTriModal(nn.Module):
 
 
 class ArabicTextBundleModel:
-    """Loaded scikit-learn TF-IDF + TruncatedSVD + Calibrated LinearSVC bundle."""
+    """
+    Loaded Arabic text model bundle (`arabic_text_cpu_bundle.joblib`).
 
-    def __init__(self, bundle_path: Path) -> None:
+    Supports both:
+    - Upgraded hybrid `intfloat/multilingual-e5-small` + calibrated scikit-learn classifier
+      (preserving TF-IDF + 256-d TruncatedSVD for `SalamTriModal` & lexical XAI spans)
+    - Legacy TF-IDF + TruncatedSVD + Calibrated LinearSVC bundle fallback
+    """
+
+    def __init__(
+        self,
+        bundle_path: Path,
+        preferred_device: str = "auto",
+        shared_encoder: Any = None,
+        infer_lock: Lock | None = None,
+        shared_encoder_name: str | None = None,
+    ) -> None:
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", category=UserWarning)
             bundle: dict[str, Any] = joblib.load(bundle_path)
@@ -157,13 +172,79 @@ class ArabicTextBundleModel:
         ]
         self.mean_coef: np.ndarray | None = np.mean(coefs, axis=0) if coefs else None
 
+        # Optional upgraded semantic encoder + calibrated classifier head (`multilingual-e5-small`)
+        self.semantic_model_name: str | None = bundle.get("semantic_model_name")
+        self.semantic_classifier: Any = bundle.get("semantic_classifier")
+        can_reuse_shared = (
+            shared_encoder is not None
+            and (shared_encoder_name is None or shared_encoder_name == self.semantic_model_name)
+        )
+        self._infer_lock = infer_lock if (can_reuse_shared and infer_lock is not None) else Lock()
+        self.semantic_encoder: Any = None
+        if self.semantic_model_name and self.semantic_classifier is not None:
+            if can_reuse_shared:
+                self.semantic_encoder = shared_encoder
+            else:
+                from sentence_transformers import SentenceTransformer
+
+                device_str = str(resolve_torch_device(preferred_device))
+                try:
+                    self.semantic_encoder = SentenceTransformer(
+                        self.semantic_model_name, device=device_str, local_files_only=True
+                    )
+                except Exception:
+                    self.semantic_encoder = SentenceTransformer(self.semantic_model_name, device=device_str)
+
+        self.is_semantic: bool = (
+            self.semantic_encoder is not None and self.semantic_classifier is not None
+        )
+        self.model_name: str = str(
+            bundle.get("model_version")
+            or ("arabic-text-e5-small-calibrated" if self.is_semantic else "arabic-text-svc-calibrated")
+        )
+
+    def _semantic_token_attributions(self, normalized_text: str) -> list[tuple[str, float]]:
+        """Fallback word-level semantic attribution when an Egyptian sentence has few TF-IDF hits."""
+        seen: set[str] = set()
+        tokens: list[str] = []
+        for raw_tok in normalized_text.split():
+            tok = raw_tok.strip(".,!?:;\"'()[]{}«»-–—")
+            if len(tok) >= 3 and tok not in seen:
+                seen.add(tok)
+                tokens.append(tok)
+            if len(tokens) >= 10:
+                break
+        if not tokens:
+            return []
+        with self._infer_lock:
+            tok_embs = self.semantic_encoder.encode(
+                [f"query: {t}" for t in tokens],
+                normalize_embeddings=True,
+                show_progress_bar=False,
+            )
+            tok_probs = self.semantic_classifier.predict_proba(tok_embs)[:, 1]
+        scored = [(tok, float(p - 0.5)) for tok, p in zip(tokens, tok_probs)]
+        scored.sort(key=lambda item: abs(item[1]), reverse=True)
+        return scored
+
     def predict(self, normalized_text: str) -> dict[str, Any]:
         """Transform text, compute calibrated distress probability, SVD features, and token attributions."""
         x_tfidf = self.vectorizer.transform([normalized_text])
         matched_tokens = int(x_tfidf.nnz)
-        probs = self.classifier.predict_proba(x_tfidf)[0]
-        distress_prob = float(probs[1]) if len(probs) > 1 else float(probs[0])
         x_svd = self.svd.transform(x_tfidf)
+
+        if self.is_semantic:
+            with self._infer_lock:
+                emb = self.semantic_encoder.encode(
+                    [f"query: {normalized_text}"],
+                    normalize_embeddings=True,
+                    show_progress_bar=False,
+                )
+                probs = self.semantic_classifier.predict_proba(emb)[0]
+        else:
+            probs = self.classifier.predict_proba(x_tfidf)[0]
+
+        distress_prob = float(probs[1]) if len(probs) > 1 else float(probs[0])
 
         attributions: list[tuple[str, float]] = []
         if self.mean_coef is not None and matched_tokens > 0:
@@ -176,12 +257,17 @@ class ArabicTextBundleModel:
                 attributions.append((tok, score))
             attributions.sort(key=lambda item: abs(item[1]), reverse=True)
 
+        if self.is_semantic and len(attributions) < 2:
+            attributions = self._semantic_token_attributions(normalized_text) or attributions
+
         return {
             "distress_prob": distress_prob,
             "stable_prob": float(probs[0]),
             "matched_tokens": matched_tokens,
             "svd_vector": x_svd,
             "attributions": attributions,
+            "is_semantic": self.is_semantic,
+            "model_name": self.model_name,
         }
 
 

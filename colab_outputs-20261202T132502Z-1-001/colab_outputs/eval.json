@@ -1,0 +1,148 @@
+{
+  "model_name": "arabic-text-e5-small-calibrated",
+  "embedding_model": "intfloat/multilingual-e5-small",
+  "selected_head": "linearsvc_c1",
+  "dataset_id": "KFUPM-JRCAI/emotone_ar_experimental",
+  "split": "test",
+  "dataset_sha256": "5c594c39948c981016ee8b2058dad3412089b65a832953acd9a03c44d7d40abe",
+  "combined": {
+    "n": 1553,
+    "accuracy": 0.8461,
+    "macro_f1": 0.8459,
+    "weighted_f1": 0.846,
+    "brier_score": 0.11,
+    "per_class": {
+      "balanced": {
+        "label": 0,
+        "precision": 0.8384,
+        "recall": 0.8649,
+        "f1": 0.8515,
+        "support": 792
+      },
+      "distress": {
+        "label": 1,
+        "precision": 0.8546,
+        "recall": 0.8265,
+        "f1": 0.8403,
+        "support": 761
+      }
+    },
+    "confusion_matrix": [
+      [
+        685,
+        107
+      ],
+      [
+        132,
+        629
+      ]
+    ],
+    "labels": [
+      "balanced",
+      "distress"
+    ],
+    "majority_baseline": {
+      "majority_class": "balanced",
+      "accuracy": 0.51,
+      "macro_f1": 0.3377
+    },
+    "total_split_samples": 1553,
+    "abstained_count": 0,
+    "abstention_rate": 0.0
+  },
+  "per_dialect": {
+    "egyptian": {
+      "n": 451,
+      "accuracy": 0.8226,
+      "macro_f1": 0.8222,
+      "weighted_f1": 0.8229,
+      "brier_score": 0.1261,
+      "per_class": {
+        "balanced": {
+          "label": 0,
+          "precision": 0.7848,
+          "recall": 0.8454,
+          "f1": 0.814,
+          "support": 207
+        },
+        "distress": {
+          "label": 1,
+          "precision": 0.8596,
+          "recall": 0.8033,
+          "f1": 0.8305,
+          "support": 244
+        }
+      },
+      "confusion_matrix": [
+        [
+          175,
+          32
+        ],
+        [
+          48,
+          196
+        ]
+      ],
+      "labels": [
+        "balanced",
+        "distress"
+      ],
+      "majority_baseline": {
+        "majority_class": "distress",
+        "accuracy": 0.541,
+        "macro_f1": 0.3511
+      }
+    },
+    "mixed": {
+      "n": 1102,
+      "accuracy": 0.8557,
+      "macro_f1": 0.855,
+      "weighted_f1": 0.8556,
+      "brier_score": 0.1034,
+      "per_class": {
+        "balanced": {
+          "label": 0,
+          "precision": 0.8586,
+          "recall": 0.8718,
+          "f1": 0.8651,
+          "support": 585
+        },
+        "distress": {
+          "label": 1,
+          "precision": 0.8524,
+          "recall": 0.8375,
+          "f1": 0.8449,
+          "support": 517
+        }
+      },
+      "confusion_matrix": [
+        [
+          510,
+          75
+        ],
+        [
+          84,
+          433
+        ]
+      ],
+      "labels": [
+        "balanced",
+        "distress"
+      ],
+      "majority_baseline": {
+        "majority_class": "balanced",
+        "accuracy": 0.5309,
+        "macro_f1": 0.3468
+      }
+    }
+  },
+  "baseline_comparison": {
+    "accuracy_on_answered": 0.5862,
+    "macro_f1_on_answered": 0.5582,
+    "answered_n": 1496,
+    "abstained_count": 57,
+    "abstention_rate": 0.0367,
+    "egyptian_macro_f1": 0.4751
+  },
+  "non_diagnostic": true
+}

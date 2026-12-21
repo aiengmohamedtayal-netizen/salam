@@ -77,10 +77,6 @@ export function GooThinking({
   const hasReplyPreview = interactive || autoCycle || Boolean(text) || initialPhase === 'answer';
 
   useEffect(() => {
-    if (text) setCurrentText(text);
-  }, [text]);
-
-  useEffect(() => {
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     // Initialize springs exactly from tokens.css
@@ -364,7 +360,7 @@ export function GooThinking({
             )}
             style={{ opacity: 0, visibility: 'hidden' }}
           >
-            {currentText}
+            {text || currentText}
           </p>
         )}
       </div>

@@ -333,6 +333,6 @@ export function validateAssessmentInput(text, lang = 'ar') {
  * @param {string} [lang='ar']
  * @returns {Promise<object>}
  */
-export async function analyzeTextAssessment(text, answers = {}, onProgress, lang = 'ar') {
-  return await analyzeGuidedAssessment(text, answers, onProgress, lang);
+export async function analyzeTextAssessment(text, answers = {}, onProgress, lang = 'ar', options = {}) {
+  return await analyzeGuidedAssessment(text, answers, onProgress, lang, options);
 }

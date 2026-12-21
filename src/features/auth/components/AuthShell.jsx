@@ -57,7 +57,7 @@ export function AuthShell({ children }) {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-surface-bg text-text-primary antialiased relative selection:bg-teal-100 selection:text-teal-900 overflow-x-hidden">
+    <div className="min-h-dvh flex flex-col bg-surface-bg text-text-primary antialiased relative selection:bg-teal-100 selection:text-teal-900 overflow-x-hidden">
       {/* Accessible skip link */}
       <a
         href="#auth-form-card"

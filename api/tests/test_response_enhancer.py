@@ -224,3 +224,124 @@ def test_radar_claims_uses_ai_grounded_in_evidence_and_never_logs_claim(client, 
     assert "16328" in body["explanation"]
     assert len(body["verificationTips"]) == 1
     assert Path(r.request.url.path).name == "claims"
+
+
+def test_radar_out_of_kb_claim_gets_sovereign_answer_with_retry_and_preserves_abstention(monkeypatch, caplog):
+    import asyncio
+    from app.response_enhancer import enhance_radar_claim_response
+
+    monkeypatch.setattr("app.main.settings.sovereign_api_key", "test-key-only")
+    monkeypatch.setattr("app.main.settings.sovereign_model", "SovereignEG/Qwen3.8-27B-FP8")
+
+    attempts = {"count": 0}
+    secret_claim = "شرب العصير السحري SECRET_RADAR_XYZ يعالج الاكتئاب الحاد في يومين"
+
+    async def flaky_then_valid_completion(messages, request_id, *, timeout=45.0, temperature=None):
+        attempts["count"] += 1
+        assert timeout >= 45.0
+        if attempts["count"] == 1:
+            return "not valid json", None
+        return (
+            '{'
+            '"aiStance": "misleading",'
+            '"explanation": "لا يوجد دليل علمي موثوق يدعم علاج الاكتئاب الحاد بمشروبات أو وصفات سريعة خلال يومين؛ يعتمد التعافي على التقييم الطبي المتخصص.",'
+            '"explanationEn": "No credible scientific evidence supports curing severe depression in two days with drinks; recovery relies on qualified medical care.",'
+            '"verificationTips": ["تحقق من إرشادات منظمة الصحة العالمية", "استشر طبيباً نفسياً مرخصاً"],'
+            '"verificationTipsEn": ["Check WHO clinical guidance", "Consult a licensed psychiatrist"]'
+            '}',
+            None,
+        )
+
+    base_result = {
+        "api_status": "abstained",
+        "status": "needs_verification",
+        "confidence": "أولي",
+        "confidenceEn": "Preliminary",
+        "indicators": ["وعود علاجية مبالغ فيها"],
+        "indicatorsEn": ["Exaggerated cure promise"],
+        "explanation": "لم يتم العثور على أدلة كافية.",
+        "explanationEn": "Insufficient local evidence.",
+        "matchedEvidence": None,
+        "sources": [],
+    }
+
+    with caplog.at_level(logging.DEBUG, logger="amal"):
+        out = asyncio.run(
+            enhance_radar_claim_response(
+                dict(base_result),
+                claim_text=secret_claim,
+                evidence_context=[],
+                language="ar",
+                request_id="req-radar-oov",
+                completion_fn=flaky_then_valid_completion,
+            )
+        )
+
+    assert attempts["count"] == 2
+    assert out["ai_enhanced"] is True
+    assert out["api_status"] == "abstained"
+    assert out["status"] == "needs_verification"
+    assert out["ai_stance"] == "misleading"
+    assert out["ai_model"] == "SovereignEG/Qwen3.8-27B-FP8"
+    assert "لا يوجد دليل علمي" in out["explanation"]
+    assert len(out["verificationTips"]) == 2
+    assert secret_claim not in caplog.text
+
+
+def test_radar_nli_verdict_locks_ai_stance_and_fails_open_when_unconfigured(monkeypatch):
+    import asyncio
+    from app.response_enhancer import enhance_radar_claim_response
+
+    monkeypatch.setattr("app.main.settings.sovereign_api_key", "test-key-only")
+
+    async def mismatched_stance_completion(messages, request_id, *, timeout=45.0, temperature=None):
+        return (
+            '{'
+            '"aiStance": "misleading",'
+            '"explanation": "الادعاء يتوافق مع إرشادات الخط الساخن 16328 للأمانة العامة للصحة النفسية.",'
+            '"explanationEn": "The claim aligns with the official 16328 mental health hotline guidance.",'
+            '"verificationTips": ["تحقق من موقع وزارة الصحة"],'
+            '"verificationTipsEn": ["Verify via the Ministry of Health portal"]'
+            '}',
+            None,
+        )
+
+    verified_base = {
+        "api_status": "ok",
+        "status": "verified",
+        "confidence": "مرتفع",
+        "confidenceEn": "High",
+        "indicators": [],
+        "indicatorsEn": [],
+        "explanation": "الادعاء يتوافق مع الأدلة.",
+        "explanationEn": "Claim aligns with evidence.",
+        "matchedEvidence": {"id": "EV-006", "source": "وزارة الصحة المصرية"},
+        "sources": [{"name": "وزارة الصحة المصرية"}],
+    }
+
+    out = asyncio.run(
+        enhance_radar_claim_response(
+            dict(verified_base),
+            claim_text="الخط الساخن 16328 مجاني للدعم النفسي",
+            evidence_context=[{"id": "EV-006", "source": "وزارة الصحة المصرية", "text": "الخط الساخن 16328 مجاني", "sim": 0.91, "entail": 0.94, "contra": 0.01}],
+            language="ar",
+            request_id="req-radar-verified",
+            completion_fn=mismatched_stance_completion,
+        )
+    )
+    assert out["ai_enhanced"] is True
+    assert out["status"] == "verified"
+    assert out["ai_stance"] == "supported"
+
+    monkeypatch.setattr("app.main.settings.sovereign_api_key", "")
+    fallback_out = asyncio.run(
+        enhance_radar_claim_response(
+            dict(verified_base),
+            claim_text="الخط الساخن 16328 مجاني للدعم النفسي",
+            evidence_context=[],
+            language="ar",
+            request_id="req-radar-fallback",
+        )
+    )
+    assert fallback_out["ai_enhanced"] is False
+    assert fallback_out["explanation"] == verified_base["explanation"]

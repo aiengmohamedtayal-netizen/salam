@@ -1,0 +1,47 @@
+{
+  "dataset_id": "KFUPM-JRCAI/emotone_ar_experimental",
+  "raw_train_rows": 8052,
+  "raw_test_rows": 2013,
+  "leakage_removed_from_train": 8,
+  "valid_train_samples": 6190,
+  "valid_test_samples": 1553,
+  "train_label_counts": {
+    "0": 3143,
+    "1": 3047
+  },
+  "test_label_counts": {
+    "1": 761,
+    "0": 792
+  },
+  "train_dialect_counts": {
+    "mixed": 4341,
+    "egyptian": 1849
+  },
+  "test_dialect_counts": {
+    "egyptian": 451,
+    "mixed": 1102
+  },
+  "train_emotions": {
+    "none": 1240,
+    "sadness": 1005,
+    "love": 975,
+    "fear": 965,
+    "anger": 1155,
+    "joy": 1025
+  },
+  "test_emotions": {
+    "anger": 289,
+    "fear": 242,
+    "love": 244,
+    "joy": 256,
+    "sadness": 251,
+    "none": 310
+  },
+  "test_sha256": "5c594c39948c981016ee8b2058dad3412089b65a832953acd9a03c44d7d40abe",
+  "quality": {
+    "input_rows": 7949,
+    "valid_samples": 7743,
+    "skipped_duplicates": 23,
+    "skipped_low_quality": 183
+  }
+}

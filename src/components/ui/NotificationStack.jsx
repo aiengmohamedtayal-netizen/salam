@@ -157,20 +157,28 @@ export function NotificationStack({
   const { language } = useTranslation();
   const isAr = language !== 'en';
 
-  const initialList = itemsProp || notifications || DEFAULT_AMAL_NOTIFICATIONS;
-  const [items, setItems] = useState(initialList);
+  const sourceList = itemsProp || notifications || DEFAULT_AMAL_NOTIFICATIONS;
+  const [items, setItems] = useState(sourceList);
   const [heights, setHeights] = useState({});
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [leaving, setLeaving] = useState(() => new Set());
+  const [leavingY, setLeavingY] = useState({});
+  const [prevSourceList, setPrevSourceList] = useState(sourceList);
+
+  if (sourceList !== prevSourceList) {
+    setPrevSourceList(sourceList);
+    setItems(sourceList);
+    setLeaving(new Set());
+    setLeavingY({});
+  }
 
   const listRef = useRef(null);
   const swipeRefs = useRef(new Map());
   const drag = useRef(null);
   const suppressClick = useRef(false);
   const timers = useRef([]);
-  const lastY = useRef(new Map());
   const swipeX = useRef(new Map());
   const frames = useRef(new Map());
   const dismissed = useRef(new Set());
@@ -178,11 +186,8 @@ export function NotificationStack({
 
   // Sync if external notifications or items prop changes
   useEffect(() => {
-    const list = itemsProp || notifications || DEFAULT_AMAL_NOTIFICATIONS;
-    setItems(list);
     dismissed.current.clear();
-    setLeaving(new Set());
-  }, [notifications, itemsProp]);
+  }, [sourceList]);
 
   useEffect(() => {
     const pending = timers.current;
@@ -267,9 +272,10 @@ export function NotificationStack({
 
   const run = (id, step, onDone) => {
     stopFrame(id);
-    let last = performance.now();
+    let last = null;
     const tick = (now) => {
-      const dt = Math.min((now - last) / 1000, 1 / 30);
+      const prev = last ?? now;
+      const dt = Math.min((now - prev) / 1000, 1 / 30);
       last = now;
       if (step(dt)) {
         frames.current.delete(id);
@@ -303,11 +309,16 @@ export function NotificationStack({
 
   const finishDismiss = (id) => {
     setItems((prev) => prev.filter((item) => item.id !== id));
-    lastY.current.delete(id);
     swipeX.current.delete(id);
     setLeaving((prev) => {
       const next = new Set(prev);
       next.delete(id);
+      return next;
+    });
+    setLeavingY((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
       return next;
     });
     onDismiss?.(id);
@@ -316,6 +327,13 @@ export function NotificationStack({
   const dismiss = (id, direction, velocity = 0) => {
     if (dismissed.current.has(id)) return;
     dismissed.current.add(id);
+    const idx = laidOut.findIndex((card) => card.id === id);
+    const depth = Math.max(idx, 0);
+    const scale = expanded ? 1 : 1 - depth * 0.05;
+    const currentY = expanded
+      ? (offsets[depth] ?? 0)
+      : frontHeight + depth * PEEK - heightOf(id) * scale;
+    setLeavingY((prev) => ({ ...prev, [id]: currentY }));
     setLeaving((prev) => new Set(prev).add(id));
     const node = swipeRefs.current.get(id);
 
@@ -499,8 +517,7 @@ export function NotificationStack({
           const restingY = expanded
             ? offsets[depth]
             : frontHeight + depth * PEEK - heightOf(item.id) * scale;
-          const y = isLeaving ? (lastY.current.get(item.id) ?? 0) : restingY;
-          if (!isLeaving) lastY.current.set(item.id, restingY);
+          const y = isLeaving ? (leavingY[item.id] ?? 0) : restingY;
 
           const itemTitle = isAr ? item.title : item.titleEn || item.title;
           const itemBody = isAr ? item.body : item.bodyEn || item.body;

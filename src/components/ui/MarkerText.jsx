@@ -6,6 +6,7 @@ import React, {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -363,10 +364,20 @@ export function MarkerText({
   const [reduced, setReduced] = useState(false);
   const measureRef = useRef(() => undefined);
   const onDrawnRef = useRef(onDrawn);
-  onDrawnRef.current = onDrawn;
   const maskId = useId().replace(/:/g, '');
 
+  useEffect(() => {
+    onDrawnRef.current = onDrawn;
+  }, [onDrawn]);
+
   const visible = show ?? seen;
+  const [prevVisible, setPrevVisible] = useState(visible);
+  if (visible !== prevVisible) {
+    setPrevVisible(visible);
+    if (!visible) {
+      setArmed(false);
+    }
+  }
 
   const measure = useCallback(() => {
     const root = rootRef.current;
@@ -407,18 +418,24 @@ export function MarkerText({
 
     setStrokes(next);
   }, [gap]);
-  measureRef.current = measure;
 
-  const registry = useRef({
-    add: (id, entry) => {
-      entries.current.set(id, entry);
-      measureRef.current();
-      return () => {
-        entries.current.delete(id);
+  useLayoutEffect(() => {
+    measureRef.current = measure;
+  }, [measure]);
+
+  const registry = useMemo(
+    () => ({
+      add: (id, entry) => {
+        entries.current.set(id, entry);
         measureRef.current();
-      };
-    },
-  });
+        return () => {
+          entries.current.delete(id);
+          measureRef.current();
+        };
+      },
+    }),
+    []
+  );
 
   useEffect(() => {
     const root = rootRef.current;
@@ -446,10 +463,7 @@ export function MarkerText({
   }, []);
 
   useEffect(() => {
-    if (!visible) {
-      setArmed(false);
-      return;
-    }
+    if (!visible) return;
     let second = 0;
     const first = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => setArmed(true));
@@ -460,10 +474,9 @@ export function MarkerText({
     };
   }, [visible]);
 
-  const totalRef = useRef(0);
-  totalRef.current = strokes.reduce(
-    (end, s) => Math.max(end, s.delay + s.duration),
-    0
+  const totalDuration = useMemo(
+    () => strokes.reduce((end, s) => Math.max(end, s.delay + s.duration), 0),
+    [strokes]
   );
   const hasStrokes = strokes.length > 0;
 
@@ -471,10 +484,10 @@ export function MarkerText({
     if (!(armed && hasStrokes)) return;
     const timer = window.setTimeout(
       () => onDrawnRef.current?.(),
-      reduced ? 0 : totalRef.current
+      reduced ? 0 : totalDuration
     );
     return () => window.clearTimeout(timer);
-  }, [armed, hasStrokes, reduced]);
+  }, [armed, hasStrokes, reduced, totalDuration]);
 
   const layer = (under) => (
     <svg
@@ -530,7 +543,7 @@ export function MarkerText({
   );
 
   return (
-    <MarkerContext.Provider value={registry.current}>
+    <MarkerContext.Provider value={registry}>
       <Tag className={cn('relative isolate', className)} ref={rootRef}>
         {layer(true)}
         {children}

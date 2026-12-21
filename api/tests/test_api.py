@@ -67,7 +67,7 @@ def test_analysis_runs_real_arabic_text_inference(client):
     assert len(d_body["influenced_spans"]) > 0
     assert len(d_body["factors"]) > 0
     assert d_body["guidance"]["summary"]
-    assert d_body["model_info"]["name"] == "arabic-text-svc-calibrated"
+    assert d_body["model_info"]["name"] in ("arabic-text-svc-calibrated", "arabic-text-e5-small-v1")
 
     balanced = client.post(
         "/api/v1/analysis/text",
@@ -409,4 +409,277 @@ def test_tips_generate_repairs_trailing_commas_and_retries_once_on_parse_failure
     assert res.status_code == 200
     assert calls["n"] == 2
     assert res.json()["tips"][0]["title"] == "هدوء نفسي"
+
+
+def test_system_overview_returns_real_sqlite_counts_and_eval_benchmarks(client):
+    from conftest import register_user
+    from app.auth import save_image_analysis, save_video_analysis
+
+    initial = client.get("/api/v1/system/overview")
+    assert initial.status_code == 200, initial.text
+    body = initial.json()
+    assert body["live_data"] is True
+    assert body["runtime"]["models_total"] == 7
+    assert body["runtime"]["models"]["text_assessment"] is True
+    assert body["usage"]["total_analyses"] == 0
+    assert body["usage"]["mean_media_processing_ms"] is None
+    assert body["usage"]["media_latency_samples"] == 0
+
+    # Real checked-in benchmarks & loaded specs from artifacts on disk
+    bench = body["benchmarks"]
+    assert bench["text_vocab_terms"] == 12401
+    assert bench["radar_evidence_items"] == 32
+    assert bench["text_assessment"]["vocab_terms"] == 12401
+    assert bench["text_assessment"]["svd_components"] == 256
+    assert bench["text_assessment"]["cv_folds"] == 3
+    assert bench["text_assessment"]["eval_report_available"] is True
+    assert bench["text_assessment"]["accuracy"] == 0.8461
+    assert bench["text_assessment"]["macro_f1"] == 0.8459
+    assert bench["text_assessment"]["test_samples"] == 1553
+    assert bench["image_analysis"]["classes"] == 7
+    assert bench["image_analysis"]["ocr_languages"] == ["ar", "en"]
+    assert bench["image_analysis"]["accuracy"] == 0.7116
+    assert bench["image_analysis"]["eval_report_available"] is True
+    assert bench["video_affect"]["accuracy"] == 0.75
+    assert bench["video_affect"]["test_clips"] == 320
+    assert bench["video_affect"]["research_non_commercial"] is True
+    assert bench["video_affect"]["not_depression_detector"] is True
+    assert round(bench["voice_emotion"]["accuracy"], 4) == 0.8901
+    assert bench["voice_emotion"]["clean_rows"] == 3813
+
+    # Record real user analyses and verify live SQLite aggregation updates
+    csrf = register_user(client, "overview@example.com")
+    me = client.get("/api/v1/auth/me").json()["user"]
+    client.post(
+        "/api/v1/analysis/text",
+        json={"text": "أشعر اليوم بهدوء وتركيز جيد في عملي مع عائلتي", "language": "ar"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    save_image_analysis(
+        me["id"],
+        "req-img-1",
+        "photo.png",
+        "ar",
+        {"status": "ok", "facial_analysis": {"face_count": 1, "faces": [{"expression": "happy"}]}, "ocr_analysis": {}, "processing_ms": 420},
+    )
+    save_video_analysis(
+        me["id"],
+        "req-vid-1",
+        "clip.mp4",
+        "ar",
+        {"status": "ok", "video_info": {"duration_sec": 3.0}, "visual_analysis": {"sampled_frames": 16, "dominant_expression": "happy"}, "audio_analysis": {}, "ocr_analysis": {}, "processing_ms": 1580},
+    )
+
+    updated = client.get("/api/v1/system/overview").json()
+    assert updated["usage"]["total_analyses"] == 3
+    assert updated["usage"]["by_modality"] == {"text": 1, "voice": 0, "image": 1, "video": 1}
+    assert updated["usage"]["media_latency_samples"] == 2
+    assert updated["usage"]["mean_image_processing_ms"] == 420
+    assert updated["usage"]["mean_video_processing_ms"] == 1580
+    assert updated["usage"]["mean_media_processing_ms"] == 1000
+
+
+def test_system_overview_reads_optional_text_eval_json_when_present():
+    from app.main import _read_checked_in_benchmarks
+    from salam_nlp.assessment.service import get_assessment_service
+    from salam_nlp.video.affect_service import get_video_affect_service
+
+    bench = _read_checked_in_benchmarks(get_assessment_service(), get_video_affect_service(), None)
+    assert bench["text_assessment"]["eval_report_available"] is True
+    assert bench["text_assessment"]["accuracy"] == 0.8461
+    assert bench["text_assessment"]["macro_f1"] == 0.8459
+    assert bench["text_assessment"]["test_samples"] == 1553
+
+
+def test_analyze_multimodal_runs_text_bundle_predict_only_once():
+    import numpy as np
+    from salam_nlp.assessment.service import AssessmentModelService
+
+    calls = {"n": 0}
+
+    class FakeBundle:
+        def predict(self, normalized_text):
+            calls["n"] += 1
+            return {
+                "distress_prob": 0.72,
+                "stable_prob": 0.28,
+                "matched_tokens": 5,
+                "svd_vector": np.zeros((1, 256), dtype=np.float32),
+                "attributions": [("ضغط", 0.4), ("إرهاق", 0.3)],
+                "is_semantic": True,
+                "model_name": "arabic-text-e5-small-v1",
+            }
+
+    class FakeTriModal:
+        device = "cpu"
+
+        def predict_from_svd(self, svd_vector):
+            return {"text_head_prob": 0.65, "fusion_prob": 0.65}
+
+        def predict_from_features(self, svd_vector=None, visual_features=None, acoustic_features=None):
+            return {"text_head_prob": 0.65, "fusion_prob": 0.65}
+
+    svc = AssessmentModelService(text_bundle=FakeBundle(), trimodal_model=FakeTriModal())
+    out = svc.analyze_multimodal(
+        text="أشعر بضغط وإرهاق شديد هذه الفترة في العمل",
+        modality="multimodal",
+        language="ar",
+    )
+    assert out["status"] == "ok"
+    assert calls["n"] == 1
+
+
+def test_assessment_bundle_reuses_shared_encoder_when_provided(monkeypatch):
+    from threading import Lock
+    from salam_nlp.assessment.model import ArabicTextBundleModel
+
+    bundle_path = (
+        Path(__file__).resolve().parents[2]
+        / "colab_outputs-20261202T132502Z-1-001"
+        / "colab_outputs"
+        / "arabic_text_cpu_bundle.joblib"
+    )
+    if not bundle_path.is_file():
+        pytest.skip("Production arabic_text_cpu_bundle.joblib not present")
+
+    sentinel = object()
+    shared_lock = Lock()
+
+    def fail_if_reloaded(*args, **kwargs):
+        raise AssertionError("SentenceTransformer must not be reloaded when shared_encoder is supplied")
+
+    monkeypatch.setattr("sentence_transformers.SentenceTransformer", fail_if_reloaded)
+    model = ArabicTextBundleModel(
+        bundle_path,
+        shared_encoder=sentinel,
+        infer_lock=shared_lock,
+        shared_encoder_name="intfloat/multilingual-e5-small",
+    )
+    assert model.semantic_encoder is sentinel
+    assert model._infer_lock is shared_lock
+
+    # Mismatched shared_encoder_name must NOT attach the wrong encoder sentinel
+    loaded_fallback = []
+
+    class DummyEncoder:
+        def __init__(self, name, **kwargs):
+            loaded_fallback.append(name)
+
+    monkeypatch.setattr("sentence_transformers.SentenceTransformer", DummyEncoder)
+    model_mismatch = ArabicTextBundleModel(
+        bundle_path,
+        shared_encoder=sentinel,
+        infer_lock=shared_lock,
+        shared_encoder_name="some-other/model",
+    )
+    assert model_mismatch.semantic_encoder is not sentinel
+    assert model_mismatch._infer_lock is not shared_lock
+    assert loaded_fallback == ["intfloat/multilingual-e5-small"]
+
+
+def test_safe_display_filename_strips_paths_and_control_chars():
+    from app.main import _safe_display_filename
+
+    assert _safe_display_filename("../../etc/passwd.png") == "passwd.png"
+    assert _safe_display_filename("C:\\Users\\alice\\clip.mp4") == "clip.mp4"
+    assert _safe_display_filename("bad\x00name.wav") == "badname.wav"
+    assert _safe_display_filename("..") is None
+    assert _safe_display_filename("") is None
+    assert _safe_display_filename(None) is None
+
+
+def test_google_oauth_callback_requires_nonce_cookie_in_production(client, monkeypatch):
+    from app.auth import save_oauth_state
+
+    monkeypatch.setattr("app.main.settings.env", "production")
+    monkeypatch.setattr("app.main.settings.frontend_url", "https://amal.example")
+    monkeypatch.setattr("app.main.settings.google_client_id", "test-client-id")
+    monkeypatch.setattr("app.main.settings.google_client_secret", "test-client-secret")
+    monkeypatch.setattr("app.main.settings.google_redirect_uri", "https://amal.example/api/v1/auth/google/callback")
+
+    save_oauth_state(
+        "state-123",
+        "nonce-123",
+        "/ar/assessment",
+        "/ar/login",
+        "https://amal.example",
+        "https://amal.example/api/v1/auth/google/callback",
+    )
+
+    class FakeTokenResp:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"id_token": "fake-token"}
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def post(self, *args, **kwargs):
+            return FakeTokenResp()
+
+    monkeypatch.setattr("app.main.httpx.AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr(
+        "google.oauth2.id_token.verify_oauth2_token",
+        lambda tok, req, cid: {
+            "sub": "google-sub-1",
+            "email": "user@example.com",
+            "email_verified": True,
+            "nonce": "nonce-123",
+            "name": "Test User",
+        },
+    )
+
+    # Only set state cookie (omit amal_google_nonce) -> production must reject with GOOGLE_IDENTITY_INVALID
+    client.cookies.set("amal_google_state", "state-123")
+    res = client.get("/api/v1/auth/google/callback?code=abc&state=state-123", follow_redirects=False)
+    assert res.status_code == 303
+    assert "auth_error=GOOGLE_IDENTITY_INVALID" in res.headers["location"]
+
+
+def test_assistant_never_leaks_reasoning_content_when_content_is_empty(client, monkeypatch):
+    monkeypatch.setattr("app.main.settings.sovereign_api_key", "test-key")
+
+    class FakeResp:
+        status_code = 200
+
+        def json(self):
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": None,
+                            "reasoning_content": "Internal secret reasoning monologue",
+                        }
+                    }
+                ]
+            }
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def post(self, *args, **kwargs):
+            return FakeResp()
+
+    monkeypatch.setattr("app.main.httpx.AsyncClient", FakeAsyncClient)
+    res = client.post("/api/v1/assistant/messages", json={"message": "مرحبا", "language": "ar"})
+    assert res.status_code == 502
+    assert "Internal secret reasoning" not in res.text
+    assert res.json()["error"]["code"] == "UPSTREAM_EMPTY"
 

@@ -59,6 +59,11 @@ export function OtpCode({
   const timersRef = useRef([]);
   const clockRef = useRef(0);
   const prevValRef = useRef('');
+  const latestValRef = useRef(currentValue);
+
+  useEffect(() => {
+    latestValRef.current = currentValue;
+  }, [currentValue]);
 
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -75,6 +80,8 @@ export function OtpCode({
     timersRef.current.push(id);
     return id;
   }, []);
+
+  const applyValueRef = useRef(null);
 
   // Update value and trigger digit spring drops
   const applyValue = useCallback(
@@ -94,12 +101,15 @@ export function OtpCode({
           s.y.t = 0;
           s.o.x = 0;
           s.o.t = 1;
+          const caretEl = boxElementsRef.current[i]?.querySelector('.otp-caret');
+          if (caretEl) caretEl.style.opacity = '0';
         } else if (!c) {
           s.o.t = 0;
         }
       }
 
       prevValRef.current = sanitized;
+      latestValRef.current = sanitized;
       if (!isControlled) {
         setInternalValue(sanitized);
       }
@@ -133,13 +143,17 @@ export function OtpCode({
             setIsDone(false);
             GRef.current.t = 0;
             MRef.current.t = 0;
-            addTimer(() => applyValue(''), 350);
+            addTimer(() => applyValueRef.current?.(''), 350);
           }, 3200);
         }
       }
     },
     [N, isControlled, controlledOnChange, isDone, onComplete, autoPlay, addTimer]
   );
+
+  useEffect(() => {
+    applyValueRef.current = applyValue;
+  }, [applyValue]);
 
   // Handle input event
   const handleInputChange = (e) => {
@@ -205,7 +219,7 @@ export function OtpCode({
       clockRef.current += dt;
       const clock = clockRef.current;
 
-      const val = prevValRef.current;
+      const val = latestValRef.current;
       const springs = boxSpringsRef.current;
       const M = MRef.current;
       const G = GRef.current;
@@ -333,11 +347,13 @@ export function OtpCode({
               {currentValue[i] || ''}
             </span>
 
-            {/* Blinking Caret */}
-            <span
-              className="otp-caret absolute left-1/2 top-4 -ml-[1px] h-6 w-[2px] rounded-[1px] bg-primary-600 dark:bg-primary-400 pointer-events-none transition-opacity"
-              style={{ opacity: 0 }}
-            />
+            {/* Blinking Caret (only rendered inside empty boxes, never over digits) */}
+            {!currentValue[i] && (
+              <span
+                className="otp-caret absolute left-1/2 top-4 -ml-[1px] h-6 w-[2px] rounded-[1px] bg-primary-600 dark:bg-primary-400 pointer-events-none"
+                style={{ opacity: 0 }}
+              />
+            )}
           </div>
         ))}
 

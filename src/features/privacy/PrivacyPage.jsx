@@ -19,7 +19,7 @@ export function PrivacyPage() {
   const whatWeNeverCollectList = t('privacy.whatWeNeverCollectList') || [];
 
   return (
-    <div className="py-12 sm:py-20 bg-surface-bg min-h-screen space-y-16">
+    <div className="py-12 sm:py-20 bg-surface-bg min-h-dvh space-y-16">
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
         {/* Title */}
         <div className="text-center max-w-2xl mx-auto space-y-4">

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Clock, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -10,6 +10,7 @@ import { Alert } from '@/components/ui/Alert';
 import {
   generateAwarenessArticle,
   generateCulturalMyths,
+  isAbortError,
 } from '@/services/amalApi';
 import {
   AWARENESS_ARTICLES,
@@ -23,36 +24,53 @@ export function AwarenessPage() {
   const [generatedMyths, setGeneratedMyths] = useState([]);
   const [generationTarget, setGenerationTarget] = useState(null);
   const [generationError, setGenerationError] = useState('');
+  const abortControllerRef = useRef(null);
   const { t, language } = useTranslation();
   const isEn = language === 'en';
+
+  useEffect(() => () => abortControllerRef.current?.abort(), []);
 
   // Accordion format for Myths vs Facts
   const articles = [...AWARENESS_ARTICLES, ...generatedArticles];
   const myths = [...CULTURAL_MYTHS_FACTS, ...generatedMyths];
 
   const handleGenerateArticle = async () => {
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setGenerationTarget('article');
     setGenerationError('');
     try {
-      const article = await generateAwarenessArticle();
+      const article = await generateAwarenessArticle({ signal: controller.signal });
       setGeneratedArticles((current) => [article, ...current]);
-    } catch {
+    } catch (error) {
+      if (isAbortError(error)) return;
       setGenerationError(isEn ? 'Unable to generate an article right now. Please try again.' : 'تعذّر توليد المقال الآن. يرجى المحاولة مرة أخرى.');
     } finally {
-      setGenerationTarget(null);
+      if (abortControllerRef.current === controller) {
+        setGenerationTarget(null);
+      }
     }
   };
 
   const handleGenerateMyths = async () => {
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setGenerationTarget('myths');
     setGenerationError('');
     try {
-      const newMyths = await generateCulturalMyths();
+      const newMyths = await generateCulturalMyths({ signal: controller.signal });
       setGeneratedMyths((current) => [...newMyths, ...current]);
-    } catch {
+    } catch (error) {
+      if (isAbortError(error)) return;
       setGenerationError(isEn ? 'Unable to generate concepts right now. Please try again.' : 'تعذّر توليد المفاهيم الآن. يرجى المحاولة مرة أخرى.');
     } finally {
-      setGenerationTarget(null);
+      if (abortControllerRef.current === controller) {
+        setGenerationTarget(null);
+      }
     }
   };
 
@@ -82,7 +100,7 @@ export function AwarenessPage() {
   });
 
   return (
-    <div className="py-12 sm:py-20 bg-surface-bg min-h-screen space-y-16">
+    <div className="py-12 sm:py-20 bg-surface-bg min-h-dvh space-y-16">
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
         {/* Title */}
         <div className="text-center max-w-3xl mx-auto space-y-4">

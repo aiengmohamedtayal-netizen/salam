@@ -25,3 +25,5 @@ pillow>=10,<14
 opencv-python-headless>=4.9,<6
 torchvision>=0.17,<1
 easyocr>=1.7,<2
+# Video facial-affect research prototype (EfficientNet-B0 via timm)
+timm>=1.0,<2

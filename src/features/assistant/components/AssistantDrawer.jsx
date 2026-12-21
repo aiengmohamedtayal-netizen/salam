@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { ChevronDown, Info, Lock } from 'lucide-react';
 import { useTranslation } from '@/context/LanguageContext';
 import { safeMotion, slideInFromStart } from '@/lib/motion';
-import { sendAssistantMessage } from '@/services/amalApi';
+import { sendAssistantMessage, isAbortError } from '@/services/amalApi';
 import { matchAssistantResponse } from '../data/assistantResponses';
 import { AssistantHeader } from './AssistantHeader';
 import { AssistantLauncher } from './AssistantLauncher';
@@ -51,6 +51,9 @@ export function AssistantDrawer({ onClose }) {
   const scrollRef = useRef(null);
   const inputAreaRef = useRef(null);
   const messageIdRef = useRef(0);
+  const abortControllerRef = useRef(null);
+
+  useEffect(() => () => abortControllerRef.current?.abort(), []);
 
   const quickPromptTexts = [
     t('assistant.quickPrompts.work'),
@@ -127,6 +130,10 @@ export function AssistantDrawer({ onClose }) {
         return;
       }
 
+      abortControllerRef.current?.abort();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
       setIsTyping(true);
 
       try {
@@ -138,6 +145,7 @@ export function AssistantDrawer({ onClose }) {
             .slice(-6)
             .map(({ role, text: messageText }) => ({ role, text: messageText })),
           lang: language,
+          signal: controller.signal,
         });
 
         setMessages((previous) => [
@@ -150,6 +158,7 @@ export function AssistantDrawer({ onClose }) {
           },
         ]);
       } catch (err) {
+        if (isAbortError(err)) return;
         setMessages((previous) => [
           ...previous,
           {
@@ -162,7 +171,9 @@ export function AssistantDrawer({ onClose }) {
           },
         ]);
       } finally {
-        setIsTyping(false);
+        if (abortControllerRef.current === controller) {
+          setIsTyping(false);
+        }
       }
     },
     [isTyping, messages, language]

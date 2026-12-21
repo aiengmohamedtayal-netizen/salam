@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, lazy, Suspense } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
@@ -41,7 +41,8 @@ import { fadeUp, safeMotion } from '@/lib/motion';
 import { useTranslation } from '@/context/LanguageContext';
 import { cn } from '@/lib/utils';
 import { TextAnalysisCard } from './components/TextAnalysisCard';
-import { useAuth, getCsrfHeader } from '@/context/AuthContext';
+import { useAuth } from '@/context/AuthContext';
+import { getAssessments, deleteAssessments, isAbortError } from '@/services/amalApi';
 
 export function AssessmentPage() {
   const { t, language } = useTranslation();
@@ -73,34 +74,36 @@ export function AssessmentPage() {
   const [historyError, setHistoryError] = useState('');
   const [confirmHistoryDelete, setConfirmHistoryDelete] = useState(false);
   const [historyDeleting, setHistoryDeleting] = useState(false);
+  const analysisAbortRef = useRef(null);
 
-  const loadHistory = useCallback(async () => {
+  useEffect(() => () => analysisAbortRef.current?.abort(), []);
+
+  const loadHistory = useCallback(async (signal) => {
     try {
-      const response = await fetch('/api/v1/assessments', { credentials: 'include', cache: 'no-store' });
-      if (!response.ok) throw new Error('HISTORY_UNAVAILABLE');
-      const body = await response.json();
+      const body = await getAssessments({ signal });
       setAssessmentHistory(body.assessments || []);
       setHistoryError('');
-    } catch {
+    } catch (error) {
+      if (isAbortError(error)) return;
       setHistoryError(t('assessment.history.loadError'));
     } finally {
-      setHistoryLoading(false);
+      if (!signal?.aborted) {
+        setHistoryLoading(false);
+      }
     }
   }, [t]);
 
   useEffect(() => {
-    if (user) void Promise.resolve().then(loadHistory);
+    if (!user) return undefined;
+    const controller = new AbortController();
+    void Promise.resolve().then(() => loadHistory(controller.signal));
+    return () => controller.abort();
   }, [user, loadHistory]);
 
   const handleClearHistory = async () => {
     setHistoryDeleting(true);
     try {
-      const response = await fetch('/api/v1/assessments', {
-        method: 'DELETE',
-        credentials: 'include',
-        headers: getCsrfHeader(),
-      });
-      if (!response.ok) throw new Error('HISTORY_DELETE_FAILED');
+      await deleteAssessments();
       setAssessmentHistory([]);
       setHistoryError('');
       setConfirmHistoryDelete(false);
@@ -169,6 +172,10 @@ export function AssessmentPage() {
   // Handler: Start Analysis with combined inputs
   const handleStartAnalysis = async (allAnswers) => {
     const answersToUse = allAnswers || finalCombinedAnswers || answers;
+    analysisAbortRef.current?.abort();
+    const controller = new AbortController();
+    analysisAbortRef.current = controller;
+
     setFinalCombinedAnswers(answersToUse);
     setValidationError('');
     setStep('analyzing');
@@ -181,15 +188,19 @@ export function AssessmentPage() {
         (stageIdx) => {
           setCurrentStageIndex(stageIdx);
         },
-        language
+        language,
+        { signal: controller.signal }
       );
       setResultData(result);
       setStep('results');
-    } catch {
+    } catch (error) {
+      if (isAbortError(error)) return;
       setErrorMessage(t('assessment.error.generic'));
       setStep('error');
     } finally {
-      loadHistory();
+      if (!controller.signal.aborted) {
+        loadHistory();
+      }
     }
   };
 
@@ -203,7 +214,7 @@ export function AssessmentPage() {
   };
 
   return (
-    <div className="py-8 sm:py-14 max-sm:pb-28 bg-surface-bg min-h-screen">
+    <div className="py-8 sm:py-14 max-sm:pb-28 bg-surface-bg min-h-dvh">
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
         {/* ==========================================================
             PERSISTENT CRISIS & SUPPORT BAR (Always accessible)

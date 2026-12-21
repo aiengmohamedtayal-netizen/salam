@@ -184,6 +184,8 @@ export function PromptBox({
     }, 1400);
   }, [clearAllTimers, setStatus, statusStoppedText, isAr, onStop, addTimer]);
 
+  const runAutoplayRef = useRef(null);
+
   // Autoplay demonstration loop (active when autoPlay is true and user hasn't typed)
   const runAutoplay = useCallback(() => {
     if (!autoPlay || isUserInteracting || isBusy) return;
@@ -223,7 +225,7 @@ export function PromptBox({
           if (isUserInteracting) return;
           springsRef.current.SH.t = 0;
           addTimer(() => {
-            if (!isUserInteracting) runAutoplay();
+            if (!isUserInteracting) runAutoplayRef.current?.();
           }, 800);
         }, 1600);
       }, 2200);
@@ -244,6 +246,10 @@ export function PromptBox({
     minHeight,
     statusDoneText,
   ]);
+
+  useEffect(() => {
+    runAutoplayRef.current = runAutoplay;
+  }, [runAutoplay]);
 
   // Synchronize external isBusy changes
   useEffect(() => {

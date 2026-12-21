@@ -398,20 +398,14 @@ class ImageAnalysisService:
             "probabilities": probs,
         }
 
-    def analyze_image_bytes(
+    def analyze_pil_image(
         self,
-        data: bytes,
-        filename: str | None = None,
-        content_type: str | None = None,
-        language: str = "ar",
+        rgb_image: Image.Image,
+        *,
+        run_ocr: bool = True,
     ) -> dict[str, Any]:
-        """Validate, decode, and run face expression + Arabic/English OCR + NLP analysis."""
-        started = time.perf_counter()
-        rgb_image, image_info = validate_and_decode_image(
-            data, filename=filename, content_type=content_type
-        )
+        """Run thread-safe face expression + optional EasyOCR inference on an RGB PIL image."""
         np_rgb = np.asarray(rgb_image)
-
         with self._infer_lock:
             detected_faces = self._detect_faces(rgb_image)
             face_results: list[dict[str, Any]] = []
@@ -427,9 +421,29 @@ class ImageAnalysisService:
                     }
                 )
 
-            raw_ocr = self._ocr_reader.readtext(np_rgb, detail=1, paragraph=False)
+            raw_ocr = self._ocr_reader.readtext(np_rgb, detail=1, paragraph=False) if run_ocr else []
 
-        ocr_summary = _assemble_ocr_text(raw_ocr)
+        ocr_summary = _assemble_ocr_text(raw_ocr) if run_ocr else None
+        return {
+            "faces": face_results,
+            "ocr_summary": ocr_summary,
+        }
+
+    def analyze_image_bytes(
+        self,
+        data: bytes,
+        filename: str | None = None,
+        content_type: str | None = None,
+        language: str = "ar",
+    ) -> dict[str, Any]:
+        """Validate, decode, and run face expression + Arabic/English OCR + NLP analysis."""
+        started = time.perf_counter()
+        rgb_image, image_info = validate_and_decode_image(
+            data, filename=filename, content_type=content_type
+        )
+        pil_out = self.analyze_pil_image(rgb_image, run_ocr=True)
+        face_results = pil_out["faces"]
+        ocr_summary = pil_out["ocr_summary"] or _assemble_ocr_text([])
 
         text_analysis: dict[str, Any] | None = None
         if ocr_summary["has_text"]:

@@ -597,8 +597,8 @@ export const academicReferences = [
   {
     title: 'Hugging Face Transformers Documentation',
     titleEn: 'Hugging Face Transformers Documentation',
-    description: 'التوثيق الرسمي لنماذج المحولات اللغوية العربية ونموذج MARBERTv2 واستدلال النماذج العميقة.',
-    descriptionEn: 'Official documentation for Arabic transformer pipelines, MARBERTv2 fine-tuning, and model inference.',
+    description: 'التوثيق الرسمي لنماذج المحولات متعددة اللغات (multilingual-e5-small وmDeBERTa-v3 وWhisper Small وViT FER2013) واستدلالها.',
+    descriptionEn: 'Official documentation for multilingual transformer pipelines (multilingual-e5-small, mDeBERTa-v3, Whisper Small, ViT FER2013) and inference.',
     url: 'https://huggingface.co/docs/transformers/',
     category: 'أدوات التعلم الآلي والنمذجة',
     categoryEn: 'ML & Modeling Frameworks',

@@ -14,23 +14,8 @@ import { PasswordStrength } from '@/components/ui/PasswordStrength';
 import { useAuth } from '@/context/AuthContext';
 import { useTranslation } from '@/context/LanguageContext';
 import { useTheme } from '@/context/ThemeContext';
+import { getAssessments, deleteAssessments, isAbortError } from '@/services/amalApi';
 import { cn } from '@/lib/utils';
-
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
-
-function getCsrfToken() {
-  return document.cookie.split('; ').find((cookie) => cookie.startsWith('amal_csrf='))?.split('=').slice(1).join('=') || '';
-}
-
-async function parseResponse(response) {
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const error = new Error(body?.detail?.code || 'API_ERROR');
-    error.code = body?.detail?.code || 'API_ERROR';
-    throw error;
-  }
-  return body;
-}
 
 function SectionHeading({ icon: Icon, title, description }) {
   return (
@@ -75,7 +60,7 @@ const THEME_PALETTES = [
 
 const NOTION_AVATARS = Array.from(
   { length: 10 },
-  (_, index) => `/avatars/notion-avatar-${String(index + 1).padStart(2, '0')}.png`
+  (_, index) => `/avatars/notion-avatar-${String(index + 1).padStart(2, '0')}.webp`
 );
 
 async function createAvatarDataUrl(file) {
@@ -108,7 +93,7 @@ async function createAvatarDataUrl(file) {
 export function SettingsPage() {
   const { t, language, setLanguage } = useTranslation();
   const { theme, setTheme, colorPalette = 'default', setColorPalette } = useTheme();
-  const { user, updateProfile, changePassword, logout } = useAuth();
+  const { user, updateProfile, changePassword, logout, deleteAccount } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -130,18 +115,16 @@ export function SettingsPage() {
   const [historyNotice, setHistoryNotice] = useState(null);
   const [logoutBusy, setLogoutBusy] = useState(false);
   const [logoutError, setLogoutError] = useState(false);
+  const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
+  const [deleteAccountBusy, setDeleteAccountBusy] = useState(false);
+  const [deleteAccountError, setDeleteAccountError] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch(`${API_BASE}/api/v1/assessments`, {
-      credentials: 'include',
-      cache: 'no-store',
-      signal: controller.signal,
-    })
-      .then(parseResponse)
+    getAssessments({ signal: controller.signal })
       .then((body) => setAssessments(Array.isArray(body.assessments) ? body.assessments : []))
-      .catch(() => {
-        if (!controller.signal.aborted) setHistoryError(true);
+      .catch((error) => {
+        if (!controller.signal.aborted && !isAbortError(error)) setHistoryError(true);
       })
       .finally(() => {
         if (!controller.signal.aborted) setHistoryLoading(false);
@@ -149,10 +132,13 @@ export function SettingsPage() {
     return () => controller.abort();
   }, []);
 
-  useEffect(() => {
+  const userSyncKey = `${user?.name ?? ''}\0${user?.avatar ?? ''}`;
+  const [prevUserSyncKey, setPrevUserSyncKey] = useState(userSyncKey);
+  if (userSyncKey !== prevUserSyncKey) {
+    setPrevUserSyncKey(userSyncKey);
     setName(user?.name || '');
     setAvatar(user?.avatar || '');
-  }, [user?.name, user?.avatar]);
+  }
 
   const handleLanguageChange = (nextLanguage) => {
     setLanguage(nextLanguage);
@@ -235,13 +221,7 @@ export function SettingsPage() {
     setHistoryBusy(true);
     setHistoryNotice(null);
     try {
-      const response = await fetch(`${API_BASE}/api/v1/assessments`, {
-        method: 'DELETE',
-        credentials: 'include',
-        cache: 'no-store',
-        headers: { 'X-CSRF-Token': getCsrfToken() },
-      });
-      await parseResponse(response);
+      await deleteAssessments();
       setAssessments([]);
       setHistoryError(false);
       setClearDialogOpen(false);
@@ -262,6 +242,20 @@ export function SettingsPage() {
     } catch {
       setLogoutError(true);
       setLogoutBusy(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    setDeleteAccountError(false);
+    setDeleteAccountBusy(true);
+    try {
+      await deleteAccount();
+      setAssessments([]);
+      setDeleteAccountOpen(false);
+      navigate(language === 'en' ? '/en/login' : '/ar/login', { replace: true });
+    } catch {
+      setDeleteAccountError(true);
+      setDeleteAccountBusy(false);
     }
   };
 
@@ -529,6 +523,17 @@ export function SettingsPage() {
                 </Button>
               </div>
             </div>
+            <div className="mt-4 flex flex-col gap-4 rounded-2xl border border-rose-200 bg-rose-50/50 p-4 dark:border-rose-900/60 dark:bg-rose-950/20 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="font-semibold text-rose-900 dark:text-rose-100">{t('settings.deleteAccountTitle')}</p>
+                <p className="mt-1 text-sm leading-relaxed text-rose-800/90 dark:text-rose-200/80">{t('settings.deleteAccountDescription')}</p>
+              </div>
+              <div className="shrink-0">
+                <Button variant="danger" onClick={() => { setDeleteAccountError(false); setDeleteAccountOpen(true); }} className="gap-2">
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />{t('settings.deleteAccount')}
+                </Button>
+              </div>
+            </div>
             <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
               <Link to={language === 'en' ? '/en/privacy' : '/ar/privacy'} className="font-semibold text-primary-700 hover:underline">{t('settings.privacyPolicy')}</Link>
               <Link to={language === 'en' ? '/en/support' : '/ar/support'} className="inline-flex items-center gap-2 font-semibold text-primary-700 hover:underline"><Globe2 className="h-4 w-4" aria-hidden="true" />{t('settings.support')}</Link>
@@ -547,6 +552,22 @@ export function SettingsPage() {
         <div className="flex justify-end gap-3">
           <Button variant="outline" onClick={() => setClearDialogOpen(false)} disabled={historyBusy}>{t('common.cancel')}</Button>
           <Button variant="danger" onClick={handleClearHistory} loading={historyBusy}>{t('settings.clearHistory')}</Button>
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={deleteAccountOpen}
+        onClose={() => { if (!deleteAccountBusy) setDeleteAccountOpen(false); }}
+        title={t('settings.deleteAccountConfirmTitle')}
+        description={t('settings.deleteAccountConfirmDescription')}
+        closeLabel={t('common.close')}
+      >
+        {deleteAccountError && <Alert className="mb-4" variant="error">{t('settings.actionFailed')}</Alert>}
+        <div className="flex justify-end gap-3">
+          <Button variant="outline" onClick={() => setDeleteAccountOpen(false)} disabled={deleteAccountBusy}>{t('common.cancel')}</Button>
+          <Button variant="danger" onClick={handleDeleteAccount} loading={deleteAccountBusy} className="gap-2">
+            <Trash2 className="h-4 w-4" aria-hidden="true" />{t('settings.deleteAccountConfirmButton')}
+          </Button>
         </div>
       </Dialog>
     </div>

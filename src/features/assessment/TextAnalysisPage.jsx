@@ -22,7 +22,7 @@ export function TextAnalysisPage() {
   return (
     <motion.main
       {...safeMotion(fadeUp)}
-      className="min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-4xl mx-auto space-y-8"
+      className="min-h-dvh py-10 px-4 sm:px-6 lg:px-8 max-w-4xl mx-auto space-y-8"
       dir={isAr ? 'rtl' : 'ltr'}
     >
       {/* Page Header */}

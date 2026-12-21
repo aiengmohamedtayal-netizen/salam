@@ -71,9 +71,8 @@ export function PasswordStrength({
   const isAr = language !== 'en';
 
   const actualControlled = controlledValue !== undefined ? controlledValue : propPassword;
-  const [password, setPassword] = useState(
-    actualControlled !== undefined ? actualControlled : defaultValue
-  );
+  const [internalPassword, setInternalPassword] = useState(defaultValue);
+  const password = actualControlled !== undefined ? actualControlled : internalPassword;
   const [shown, setShown] = useState(false);
   const [score, setScore] = useState(0);
 
@@ -104,13 +103,6 @@ export function PasswordStrength({
     staggerTimers: [],
     autoplayTimers: [],
   });
-
-  // Sync controlled value
-  useEffect(() => {
-    if (actualControlled !== undefined) {
-      setPassword(actualControlled);
-    }
-  }, [actualControlled]);
 
   // Update score & trigger staggered springs
   const evaluate = useCallback(
@@ -218,12 +210,12 @@ export function PasswordStrength({
         return;
       }
 
-      setPassword('');
+      setInternalPassword('');
       const demoPass = 'Amal2026!سلام';
       demoPass.split('').forEach((ch, idx) => {
         const tid = setTimeout(() => {
           if (stopped) return;
-          setPassword((prev) => prev + ch);
+          setInternalPassword((prev) => prev + ch);
         }, 350 + idx * 140);
         stateRef.current.autoplayTimers.push(tid);
       });
@@ -270,7 +262,9 @@ export function PasswordStrength({
   const handleInputChange = (e) => {
     stateRef.current.userUntil = stateRef.current.clock + 12;
     const val = e.target.value;
-    setPassword(val);
+    if (actualControlled === undefined) {
+      setInternalPassword(val);
+    }
     onChange?.(e);
   };
 

@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
-    "test": "node --test src/features/voice/__tests__/voiceIntegration.test.mjs",
+    "test": "node --test src/services/__tests__/amalApi.test.mjs src/features/voice/__tests__/voiceIntegration.test.mjs src/features/multimodal/__tests__/videoIntegration.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

@@ -58,7 +58,7 @@ export function HomePage() {
   const pipelineSteps = t('home.pipeline.steps') || [];
 
   return (
-    <div className="flex flex-col min-h-screen">
+    <div className="flex flex-col min-h-dvh">
       {/* ============================================================
           Hero Section (Enhanced with Three.js 3D Linguistic Network)
           ============================================================ */}

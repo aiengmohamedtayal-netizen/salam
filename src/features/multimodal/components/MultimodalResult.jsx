@@ -6,6 +6,7 @@ import { AiGuidanceCard } from '@/components/feedback/AiGuidanceCard';
 import { ModalityBadge } from './ModalityBadge';
 import { ExplanationPanel } from './ExplanationPanel';
 import { ImageAnalysisResult } from './ImageAnalysisResult';
+import { VideoAnalysisResult } from './VideoAnalysisResult';
 import { VoiceResult } from '@/features/voice/components/VoiceResult';
 import { useTranslation } from '@/context/LanguageContext';
 import { cn } from '@/lib/utils';
@@ -27,6 +28,8 @@ export function MultimodalResult({
   imageError = '',
   voiceResult = null,
   voiceError = '',
+  videoResult = null,
+  videoError = '',
   synthesisResult = null,
   onReset,
   className,
@@ -181,6 +184,18 @@ export function MultimodalResult({
                   ? isEn
                     ? 'Evaluated via 49-d visual sequence encoder.'
                     : 'تم التحليل عبر مشفّر التسلسل البصري (49 بُعداً).'
+                  : videoResult
+                  ? videoResult.visual_analysis?.frames_with_faces > 0
+                    ? isEn
+                      ? `Video frames: ${videoResult.visual_analysis.frames_with_faces}/${videoResult.visual_analysis.sampled_frames} frame(s) with faces (${videoResult.visual_analysis.dominant_expression}).`
+                      : `إطارات الفيديو: رُصدت وجوه في ${videoResult.visual_analysis.frames_with_faces}/${videoResult.visual_analysis.sampled_frames} إطارات (${videoResult.visual_analysis.dominant_expression}).`
+                    : videoResult.ocr_analysis?.has_text
+                    ? isEn
+                      ? `Video OCR extracted ${videoResult.ocr_analysis.line_count} unique line(s).`
+                      : `استخرج OCR من الفيديو ${videoResult.ocr_analysis.line_count} سطر نصي فريد.`
+                    : isEn
+                    ? 'Video inspected: no faces or readable text detected.'
+                    : 'تم فحص الفيديو: لم يُرصد وجه أو نص مقروء.'
                   : isEn
                   ? 'No image input submitted.'
                   : 'لم يتم إرفاق صورة.'}
@@ -252,11 +267,29 @@ export function MultimodalResult({
         </div>
       )}
 
+      {/* Embedded Standalone Video Analysis Result (when a video was uploaded alongside text/other media) */}
+      {videoResult && (
+        <VideoAnalysisResult
+          result={videoResult}
+          hideReset
+          hideDisclaimer
+          hideGuidance={Boolean(synthesisResult)}
+        />
+      )}
+
+      {videoError && (
+        <div className="p-3.5 rounded-[var(--radius-lg)] bg-amber-500/10 border border-amber-500/30 text-xs text-amber-900 leading-relaxed flex items-start gap-2">
+          <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+          <span>{videoError}</span>
+        </div>
+      )}
+
       {/* Explainability (XAI) Panel */}
       <ExplanationPanel
         modality={modality}
         dynamicResult={dynamicResult}
         imageResult={imageResult}
+        videoResult={videoResult}
         synthesisResult={synthesisResult}
       />
 
@@ -264,7 +297,7 @@ export function MultimodalResult({
       <div className="p-4 rounded-[var(--radius-xl)] bg-amber-500/10 border border-amber-500/30 space-y-2">
         <div className="flex items-center gap-2 text-amber-900 font-bold text-xs">
           <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
-          <span>تنبيه علمي وأخلاقي</span>
+          <span>{isEn ? 'Scientific & Ethical Notice' : 'تنبيه علمي وأخلاقي'}</span>
         </div>
         <p className="text-xs text-text-secondary leading-relaxed">
           {t('multimodal.results.disclaimerNotice')}

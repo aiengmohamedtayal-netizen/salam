@@ -12,9 +12,10 @@ async function request(path, options = {}) {
       ...options,
       headers: { 'Content-Type': 'application/json', ...options.headers },
     });
-  } catch {
-    const error = new Error('API_UNAVAILABLE');
-    error.code = 'API_UNAVAILABLE';
+  } catch (cause) {
+    const code = cause?.name === 'AbortError' ? 'REQUEST_ABORTED' : 'API_UNAVAILABLE';
+    const error = new Error(code);
+    error.code = code;
     throw error;
   }
   const body = await response.json().catch(() => ({}));
@@ -39,21 +40,42 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (signal) => {
     try {
-      const body = await request('/api/v1/auth/me', { headers: {} });
+      const body = await request('/api/v1/auth/me', { headers: {}, signal });
       setUser(body.user);
       return body.user;
     } catch (error) {
+      if (error.code === 'REQUEST_ABORTED') return null;
       if (error.status !== 401) throw error;
       setUser(null);
       return null;
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
   }, []);
 
-  useEffect(() => { refresh().catch(() => setLoading(false)); }, [refresh]);
+  useEffect(() => {
+    const controller = new AbortController();
+    request('/api/v1/auth/me', { headers: {}, signal: controller.signal })
+      .then((body) => {
+        setUser(body.user);
+      })
+      .catch((error) => {
+        if (error.code === 'REQUEST_ABORTED') return;
+        if (error.status === 401) {
+          setUser(null);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      });
+    return () => controller.abort();
+  }, []);
 
   const authenticate = useCallback(async (path, values) => {
     const body = await request(path, { method: 'POST', body: JSON.stringify(values) });
@@ -65,6 +87,9 @@ export function AuthProvider({ children }) {
   const register = useCallback((name, email, password, otp_code) => authenticate('/api/v1/auth/register', { name, email, password, otp_code }), [authenticate]);
   const sendOtp = useCallback((email, name = '') => request('/api/v1/auth/send-otp', { method: 'POST', body: JSON.stringify({ email, name }) }), []);
   const verifyOtp = useCallback((email, code) => request('/api/v1/auth/verify-otp', { method: 'POST', body: JSON.stringify({ email, code }) }), []);
+  const requestPasswordReset = useCallback((email, language = 'ar') => request('/api/v1/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email, language }) }), []);
+  const verifyResetToken = useCallback((token) => request(`/api/v1/auth/reset-password/verify?token=${encodeURIComponent(token)}`, { headers: {} }), []);
+  const resetPassword = useCallback((token, newPassword) => request('/api/v1/auth/reset-password', { method: 'POST', body: JSON.stringify({ token, new_password: newPassword }) }), []);
 
   const updateProfile = useCallback(async (name, avatar) => {
     const body = await request('/api/v1/auth/profile', {
@@ -87,7 +112,16 @@ export function AuthProvider({ children }) {
     setUser(null);
   }, []);
 
-  const value = useMemo(() => ({ user, loading, login, register, sendOtp, verifyOtp, updateProfile, changePassword, logout, refresh }), [user, loading, login, register, sendOtp, verifyOtp, updateProfile, changePassword, logout, refresh]);
+  const deleteAccount = useCallback(async () => {
+    const body = await request('/api/v1/auth/account', {
+      method: 'DELETE',
+      headers: csrfHeaders(),
+    });
+    setUser(null);
+    return body;
+  }, []);
+
+  const value = useMemo(() => ({ user, loading, login, register, sendOtp, verifyOtp, requestPasswordReset, verifyResetToken, resetPassword, updateProfile, changePassword, logout, deleteAccount, refresh }), [user, loading, login, register, sendOtp, verifyOtp, requestPasswordReset, verifyResetToken, resetPassword, updateProfile, changePassword, logout, deleteAccount, refresh]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

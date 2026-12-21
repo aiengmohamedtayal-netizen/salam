@@ -108,13 +108,27 @@ export function JellySlider({
   );
 
   // Initialize springs
+  const initialRatio = clamp((initialValue - min) / (max - min), 0, 1);
+  const initialSpan = Math.max(320 - 2 * R, 1);
+  const initialX = isRTL
+    ? 320 - R - initialRatio * initialSpan
+    : R + initialRatio * initialSpan;
+
   const springsRef = useRef({
-    X: createSpring(toX(initialValue), 900, 50),
-    DX: createSpring(toX(initialValue), 260, 18),
+    X: createSpring(initialX, 900, 50),
+    DX: createSpring(initialX, 260, 18),
     DY: createSpring(CY, 420, 22),
     DS: createSpring(REST_DROP, 420, 22),
     PS: createSpring(1, 520, 16),
   });
+
+  const [prevControlled, setPrevControlled] = useState(controlledValue);
+  if (controlledValue !== prevControlled) {
+    setPrevControlled(controlledValue);
+    if (controlledValue !== undefined) {
+      setCurrentVal(clamp(controlledValue, min, max));
+    }
+  }
 
   // A controlled value must update both the displayed number and the physics target.
   // Without this, the label changes while the thumb remains at its former position.
@@ -122,7 +136,6 @@ export function JellySlider({
     if (controlledValue === undefined) return;
 
     const nextValue = clamp(controlledValue, min, max);
-    setCurrentVal(nextValue);
     stateRef.current.value = nextValue;
     tuneSpring(springsRef.current.X, 420, 34);
     springsRef.current.X.t = toX(nextValue);

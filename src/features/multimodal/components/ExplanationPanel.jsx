@@ -16,20 +16,21 @@ export function ExplanationPanel({
   modality = 'multimodal',
   dynamicResult = null,
   imageResult = null,
+  videoResult = null,
   synthesisResult = null,
   className,
 }) {
   const { t, language } = useTranslation();
   const isEn = language === 'en';
   const [activeTab, setActiveTab] = useState(() => {
-    if (modality === 'imageOnly') return 'vision';
+    if (modality === 'imageOnly' || modality === 'videoOnly') return 'vision';
     return 'text';
   });
 
   const tabs = [
-    { id: 'text', label: t('multimodal.results.tabText'), icon: Type, disabled: modality === 'imageOnly' },
+    { id: 'text', label: t('multimodal.results.tabText'), icon: Type, disabled: modality === 'imageOnly' || modality === 'videoOnly' },
     { id: 'vision', label: t('multimodal.results.tabVision'), icon: Eye, disabled: modality === 'textOnly' },
-    { id: 'fusion', label: t('multimodal.results.tabCombined'), icon: Layers, disabled: modality === 'textOnly' || modality === 'imageOnly' },
+    { id: 'fusion', label: t('multimodal.results.tabCombined'), icon: Layers, disabled: modality === 'textOnly' || modality === 'imageOnly' || modality === 'videoOnly' },
   ];
 
   const signals = Array.isArray(dynamicResult?.linguisticSignals) ? dynamicResult.linguisticSignals : [];
@@ -140,6 +141,20 @@ export function ExplanationPanel({
                 'Standalone image analysis completed: no detectable faces or readable text found.'
               ) : (
                 'اكتمل التحليل المستقل للصورة: لم يُرصد وجه واضح أو نص مقروء.'
+              )
+            ) : videoResult ? (
+              videoResult.visual_analysis?.frames_with_faces > 0 ? (
+                isEn
+                  ? `Video frame sampling (${videoResult.visual_analysis.sampled_frames} frames): detected faces in ${videoResult.visual_analysis.frames_with_faces} frame(s), dominant expression ${videoResult.visual_analysis.dominant_expression}.`
+                  : `تحليل إطارات الفيديو (${videoResult.visual_analysis.sampled_frames} إطارات): رُصدت وجوه في ${videoResult.visual_analysis.frames_with_faces} إطارات بتعبير سائد (${videoResult.visual_analysis.dominant_expression}).`
+              ) : videoResult.ocr_analysis?.has_text ? (
+                isEn
+                  ? `Extracted ${videoResult.ocr_analysis.line_count} unique on-screen OCR line(s) across sampled video frames.`
+                  : `تم استخراج ${videoResult.ocr_analysis.line_count} سطر نصي فريد من شاشة الفيديو عبر OCR.`
+              ) : isEn ? (
+                'Video frames analyzed: no detectable faces or readable on-screen text found.'
+              ) : (
+                'تم فحص إطارات الفيديو: لم يُرصد وجه واضح أو نص مقروء على الشاشة.'
               )
             ) : unprocessed.includes('image')
               ? isEn

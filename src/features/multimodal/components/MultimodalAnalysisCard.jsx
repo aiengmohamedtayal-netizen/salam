@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Play, RotateCcw, Sparkles, Type, Image as ImageIcon, Mic, Check } from 'lucide-react';
+import { Play, RotateCcw, Sparkles, Type, Image as ImageIcon, Mic, Video, Check } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Textarea } from '@/components/ui/Textarea';
 import { ModalityBadge } from './ModalityBadge';
 import { ImageUploader } from './ImageUploader';
+import { VideoUploader } from './VideoUploader';
 import { VoiceRecorder } from '@/features/voice/components/VoiceRecorder';
 import { useTranslation } from '@/context/LanguageContext';
 import { cn } from '@/lib/utils';
@@ -40,24 +41,31 @@ export function MultimodalAnalysisCard({
   audioUrl,
   audioDuration = 0,
   onAudioChange,
+  videoFile,
+  videoPreviewUrl,
+  videoDuration = 0,
+  onVideoChange,
   modality,
   onAnalyze,
   onReset,
   isLoading = false,
   className,
 }) {
-  const { t } = useTranslation();
-  const [activeInputTab, setActiveInputTab] = useState('text'); // 'text' | 'image' | 'voice'
+  const { t, language } = useTranslation();
+  const isEn = language === 'en';
+  const [activeInputTab, setActiveInputTab] = useState('text'); // 'text' | 'image' | 'voice' | 'video'
 
   const hasText = text && text.trim().length > 0;
   const hasImage = Boolean(imagePreviewUrl);
   const hasAudio = Boolean(audioUrl && audioDuration >= 2);
-  const hasInput = hasText || hasImage || hasAudio;
+  const hasVideo = Boolean(videoPreviewUrl);
+  const hasInput = hasText || hasImage || hasAudio || hasVideo;
 
   const inputTabs = [
-    { id: 'text', label: 'النص', labelEn: 'Text', icon: Type, active: hasText },
-    { id: 'image', label: 'الصورة', labelEn: 'Image', icon: ImageIcon, active: hasImage },
-    { id: 'voice', label: 'الصوت', labelEn: 'Voice', icon: Mic, active: hasAudio },
+    { id: 'text', label: isEn ? 'Text' : 'النص', icon: Type, active: hasText },
+    { id: 'image', label: isEn ? 'Image' : 'الصورة', icon: ImageIcon, active: hasImage },
+    { id: 'voice', label: isEn ? 'Voice' : 'الصوت', icon: Mic, active: hasAudio },
+    { id: 'video', label: isEn ? 'Video' : 'الفيديو', icon: Video, active: hasVideo },
   ];
 
   return (
@@ -86,11 +94,11 @@ export function MultimodalAnalysisCard({
       </div>
 
       {/* Input Modality Selectors (Tabs with active checkmarks) */}
-      <div className="flex items-center gap-2 pb-1 border-b border-surface-border/60">
+      <div className="flex flex-wrap items-center gap-2 pb-1 border-b border-surface-border/60">
         <span className="text-xs text-text-muted font-medium ml-1 rtl:ml-0 rtl:mr-1">
-          وسائط الإدخال:
+          {t('multimodal.inputModalitiesLabel')}
         </span>
-        <div className="flex items-center gap-1.5 p-1 rounded-lg bg-surface-elevated border border-surface-border">
+        <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-lg bg-surface-elevated border border-surface-border">
           {inputTabs.map((tab) => {
             const Icon = tab.icon;
             const isSelected = activeInputTab === tab.id;
@@ -154,6 +162,16 @@ export function MultimodalAnalysisCard({
               onChange={onAudioChange}
             />
           </div>
+        )}
+
+        {activeInputTab === 'video' && (
+          <VideoUploader
+            file={videoFile}
+            previewUrl={videoPreviewUrl}
+            duration={videoDuration}
+            onChange={onVideoChange}
+            disabled={isLoading}
+          />
         )}
       </div>
 

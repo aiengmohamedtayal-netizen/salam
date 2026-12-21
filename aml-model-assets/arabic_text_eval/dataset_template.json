@@ -1,0 +1,13 @@
+{
+  "_template_notice": "TEMPLATE ONLY — Populate 'records' with real, human-reviewed Arabic & Egyptian-dialect samples from a held-out split before running evaluate_bundle.py. Never treat template placeholders as real model accuracy.",
+  "schema": {
+    "id": "Unique string identifier per sample",
+    "text": "Arabic or Egyptian-dialect text (>= 15 chars, >= 3 words, >= 2 Arabic characters)",
+    "label": "0 (balanced / low distress) or 1 (distress cues)",
+    "dialect": "One of: egyptian | msa | mixed",
+    "split": "One of: train | val | test (defaults to test in evaluate_bundle.py)",
+    "source": "Origin identifier (e.g. colab_held_out_split, human_annotated_cohort)",
+    "annotator_verified": "Boolean indicating human annotation review"
+  },
+  "records": []
+}

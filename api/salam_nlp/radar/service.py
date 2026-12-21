@@ -30,6 +30,7 @@ _ARTIFACTS_DIR = Path(__file__).parent / "artifacts"
 _lock = Lock()
 _service: "RadarService | None" = None
 _load_attempted = False
+_shared_retriever_info: tuple[object, Lock, str, str] | None = None
 
 
 class RadarService:
@@ -151,25 +152,41 @@ def initialize_radar() -> None:
             )
 
         from .verifier import ClaimVerifier
+        shared_retriever_lock = Lock()
+        nli_lock = Lock()
         verifier = ClaimVerifier(
             retriever=retriever,
             nli_pipeline=nli_pipe,
             evidence_kb=evidence_kb,
             evidence_embeddings=evidence_embeddings,
             config=config,
+            infer_lock=shared_retriever_lock,
+            nli_lock=nli_lock,
         )
 
         with _lock:
-            global _service
+            global _service, _shared_retriever_info
             _service = RadarService(verifier)
+            _shared_retriever_info = (retriever, shared_retriever_lock, retriever_name, device)
 
         logger.info("radar_service: ready ✓ (KB=%d entries, emb=%s)", len(evidence_kb), evidence_embeddings.shape)
 
     except Exception as exc:
-        logger.error("radar_service: failed to load — %s: %s", type(exc).__name__, exc)
+        logger.error("radar_service: failed to load — %s", type(exc).__name__)
         # _service stays None; callers check get_radar_service() for None
 
 
 def get_radar_service() -> "RadarService | None":
     """Return the loaded singleton, or None if models failed to load."""
     return _service
+
+
+def get_shared_retriever(model_name: str, device: str) -> tuple[object, Lock] | None:
+    """Return `(retriever, infer_lock)` if Radar already loaded the matching SentenceTransformer."""
+    info = _shared_retriever_info
+    if info is None:
+        return None
+    retriever, infer_lock, loaded_name, loaded_device = info
+    if loaded_name == model_name and loaded_device == device:
+        return retriever, infer_lock
+    return None

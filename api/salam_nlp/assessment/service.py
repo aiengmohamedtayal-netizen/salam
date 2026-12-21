@@ -292,8 +292,18 @@ class AssessmentModelService:
         answers: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         """Run full text inference with out-of-scope / abstention checks and XAI spans."""
+        result, _ = self._analyze_text_with_svd(text, language=language, answers=answers)
+        return result
+
+    def _analyze_text_with_svd(
+        self,
+        text: str,
+        language: str = "ar",
+        answers: dict[str, str] | None = None,
+    ) -> tuple[dict[str, Any], Any]:
+        """Run full text inference and also return the 256-d SVD vector to avoid double encoding."""
         if is_out_of_scope_input(text):
-            return {
+            return ({
                 "status": "out_of_scope",
                 "indicator_level": None,
                 "guided_level": "out_of_scope",
@@ -310,10 +320,10 @@ class AssessmentModelService:
                     "recommendations": [],
                 },
                 "model_info": None,
-            }
+            }, None)
 
         if has_repetitive_characters(text):
-            return {
+            return ({
                 "status": "insufficient_input",
                 "indicator_level": None,
                 "guided_level": "insufficient",
@@ -330,10 +340,10 @@ class AssessmentModelService:
                     "recommendations": [],
                 },
                 "model_info": None,
-            }
+            }, None)
 
         if not has_arabic_content(text):
-            return {
+            return ({
                 "status": "out_of_scope",
                 "indicator_level": None,
                 "guided_level": "out_of_scope",
@@ -350,14 +360,16 @@ class AssessmentModelService:
                     "recommendations": [],
                 },
                 "model_info": None,
-            }
+            }, None)
 
         normalized = normalize_for_bundle(text)
         pred = self._text_bundle.predict(normalized)
         matched_tokens = pred["matched_tokens"]
+        is_semantic = bool(pred.get("is_semantic"))
+        effective_coverage = len(normalized.split()) if is_semantic else matched_tokens
 
-        if matched_tokens < 2:
-            return {
+        if not is_semantic and matched_tokens < 2:
+            return ({
                 "status": "abstained",
                 "indicator_level": None,
                 "guided_level": "abstained",
@@ -374,7 +386,7 @@ class AssessmentModelService:
                     "recommendations": [],
                 },
                 "model_info": None,
-            }
+            }, None)
 
         base_prob = pred["distress_prob"]
         ctx_shift, ctx_factors = _compute_structured_context_adjustment(answers)
@@ -382,7 +394,7 @@ class AssessmentModelService:
 
         indicator_level = _map_indicator_level(adjusted_prob)
         guided_level = _map_guided_level(adjusted_prob)
-        confidence_score = _compute_confidence(adjusted_prob, matched_tokens)
+        confidence_score = _compute_confidence(adjusted_prob, effective_coverage)
 
         attributions = pred["attributions"]
         # Prefer influential tokens that support the predicted direction, falling back to highest magnitude.
@@ -400,16 +412,16 @@ class AssessmentModelService:
             trimodal_outputs = self._trimodal.predict_from_svd(pred["svd_vector"])
 
         model_info: dict[str, Any] = {
-            "name": "arabic-text-svc-calibrated",
+            "name": str(pred.get("model_name") or "arabic-text-svc-calibrated"),
             "device": self.device_name,
-            "matched_tokens": matched_tokens,
+            "matched_tokens": effective_coverage,
         }
         if trimodal_outputs is not None:
             model_info["trimodal_loaded"] = True
             model_info["trimodal_text_head_prob"] = round(trimodal_outputs["text_head_prob"], 4)
             model_info["trimodal_fusion_prob"] = round(trimodal_outputs["fusion_prob"], 4)
 
-        return {
+        return ({
             "status": "ok",
             "indicator_level": indicator_level,
             "guided_level": guided_level,
@@ -419,7 +431,7 @@ class AssessmentModelService:
             "factors": factors,
             "guidance": guidance,
             "model_info": model_info,
-        }
+        }, pred["svd_vector"])
 
     def analyze_multimodal(
         self,
@@ -460,7 +472,7 @@ class AssessmentModelService:
         text_result: dict[str, Any] | None = None
         svd_vec = None
         if has_text:
-            text_result = self.analyze_text(text=text, language=language, answers=None)
+            text_result, svd_vec = self._analyze_text_with_svd(text=text, language=language, answers=None)
             if text_result["status"] != "ok" and not has_vis_seq and not has_aco_seq:
                 return {
                     "status": text_result["status"],
@@ -476,9 +488,6 @@ class AssessmentModelService:
                     "visualNote": self._modality_limitation_note(unprocessed_modalities, language),
                     "trimodalInfo": None,
                 }
-            if text_result["status"] == "ok":
-                normalized = normalize_for_bundle(text)
-                svd_vec = self._text_bundle.predict(normalized)["svd_vector"]
 
         trimodal_outputs: dict[str, float] | None = None
         if self._trimodal is not None and (svd_vec is not None or has_vis_seq or has_aco_seq):
@@ -573,11 +582,11 @@ class AssessmentModelService:
             return (
                 f"Unprocessed raw modalities ({joined}): visual (49-d facial landmark) and acoustic (1024-d speech embedding) "
                 "encoders require upstream feature-extraction models not bundled here. No fake features were generated; "
-                "only the text modality was evaluated."
+                "only the actually provided/evaluated modalities were scored."
             )
         return (
             f"الوسائط غير المعالجة ({joined}): مشفّرا الصورة (49 بُعداً) والصوت (1024 بُعداً) يتطلبان مستخرِجات خصائص خارجية غير مرفقة؛ "
-            "لم يتم توليد أي خصائص وهمية، ويعكس التقييم النص المُدخل فعلياً فقط."
+            "لم يتم توليد أي خصائص وهمية، ويعكس التقييم الوسائط المُعالَجة فعلياً فقط."
         )
 
 
@@ -606,7 +615,24 @@ def initialize_assessment_models(
         return
 
     try:
-        text_bundle = ArabicTextBundleModel(resolved_text)
+        from .model import resolve_torch_device
+        from salam_nlp.radar.service import get_shared_retriever
+
+        shared_encoder = None
+        shared_lock = None
+        shared_encoder_name = "intfloat/multilingual-e5-small"
+        device_str = str(resolve_torch_device(pref_device))
+        shared = get_shared_retriever(shared_encoder_name, device_str)
+        if shared is not None:
+            shared_encoder, shared_lock = shared
+
+        text_bundle = ArabicTextBundleModel(
+            resolved_text,
+            preferred_device=pref_device,
+            shared_encoder=shared_encoder,
+            infer_lock=shared_lock,
+            shared_encoder_name=shared_encoder_name if shared_encoder is not None else None,
+        )
         trimodal: TriModalTorchModel | None = None
         resolved_trimodal = _resolve_model_path(raw_trimodal_path)
         if resolved_trimodal is not None and resolved_trimodal.is_file():

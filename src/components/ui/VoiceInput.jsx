@@ -263,7 +263,6 @@ export function VoiceInput({
   // Recording elapsed timer
   useEffect(() => {
     if (!recording) return;
-    setSeconds(0);
     startedAtRef.current = Date.now();
     const id = setInterval(() => {
       setSeconds(Math.floor((Date.now() - startedAtRef.current) / 1000));
@@ -304,6 +303,7 @@ export function VoiceInput({
   // Handlers
   const startRecording = (notify = true) => {
     setPlaying(false);
+    setSeconds(0);
     setMode('recording');
     if (notify) {
       onListeningChange?.(true);

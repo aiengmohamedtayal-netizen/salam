@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -28,6 +28,13 @@ export function Dialog({
 }) {
   const dialogRef = useRef(null);
   const returnFocusRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  const titleId = useId();
+  const descId = useId();
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   // Keep keyboard focus inside the modal, and return it to its trigger on close.
   useEffect(() => {
@@ -40,7 +47,7 @@ export function Dialog({
 
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
-        onClose();
+        onCloseRef.current?.();
         return;
       }
 
@@ -68,7 +75,7 @@ export function Dialog({
       window.removeEventListener('keydown', handleKeyDown);
       returnFocusRef.current?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   // Lock body scroll when open
   useEffect(() => {
@@ -95,8 +102,8 @@ export function Dialog({
           className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
           role={role}
           aria-modal="true"
-          aria-labelledby={title ? 'dialog-title' : undefined}
-          aria-describedby={description ? 'dialog-desc' : undefined}
+          aria-labelledby={title ? titleId : undefined}
+          aria-describedby={description ? descId : undefined}
         >
           {/* Backdrop */}
           <motion.div
@@ -121,14 +128,14 @@ export function Dialog({
               <div>
                 {title && (
                   <h3
-                    id="dialog-title"
+                    id={titleId}
                     className="text-xl font-bold text-text-primary leading-snug"
                   >
                     {title}
                   </h3>
                 )}
                 {description && (
-                  <p id="dialog-desc" className="text-sm text-text-secondary mt-1">
+                  <p id={descId} className="text-sm text-text-secondary mt-1">
                     {description}
                   </p>
                 )}

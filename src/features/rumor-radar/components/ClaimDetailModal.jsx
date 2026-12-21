@@ -126,12 +126,29 @@ export function ClaimDetailModal({ claim, open, onClose }) {
             <h4 className="text-sm font-bold text-text-primary">
               {isEn ? 'Factors Influencing Assessment & Classification:' : 'العوامل التي أثرت في التقييم والتصنيف:'}
             </h4>
-            {claim.ai_enhanced && (
-              <Badge variant="primary" size="sm" className="gap-1 text-[11px]">
-                <Sparkles className="h-3 w-3" aria-hidden="true" />
-                <span>{isEn ? 'AI-Enhanced' : 'مُحسَّن بالذكاء الاصطناعي'}</span>
-              </Badge>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {claim.ai_enhanced && (claim.ai_stance_label || claim.ai_stance_label_en) && (
+                <Badge
+                  variant={
+                    claim.ai_stance === 'supported'
+                      ? 'safe'
+                      : claim.ai_stance === 'misleading'
+                      ? 'elevated'
+                      : 'attention'
+                  }
+                  size="sm"
+                  className="text-[11px] font-semibold"
+                >
+                  {isEn ? claim.ai_stance_label_en : claim.ai_stance_label}
+                </Badge>
+              )}
+              {claim.ai_enhanced && (
+                <Badge variant="primary" size="sm" className="gap-1 text-[11px]">
+                  <Sparkles className="h-3 w-3" aria-hidden="true" />
+                  <span>{isEn ? 'AI-Powered' : 'مدعوم بنموذج الذكاء الاصطناعي'}</span>
+                </Badge>
+              )}
+            </div>
           </div>
           <p className="text-xs sm:text-sm text-text-secondary leading-relaxed p-3.5 rounded-xl bg-surface-muted/80 border border-surface-border">
             {explanation}
@@ -194,7 +211,11 @@ export function ClaimDetailModal({ claim, open, onClose }) {
             </div>
           ) : (
             <div className="p-4 rounded-xl bg-surface-muted text-center text-xs text-text-muted italic border border-surface-border">
-              {isEn
+              {claim.ai_enhanced
+                ? isEn
+                  ? 'No exact match in the local evidence archive; the analysis above draws on the AI model scientific assessment.'
+                  : 'لم يتطابق النص حرفياً مع أرشيف الأدلة المحلية المختصر، لذا يقدّم الرد أعلاه تقييماً علمياً مباشراً من نموذج الذكاء الاصطناعي.'
+                : isEn
                 ? 'No authoritative records available yet for this specific phrasing.'
                 : 'لم يتم العثور على مصادر كافية للمراجعة حتى الآن.'}
             </div>

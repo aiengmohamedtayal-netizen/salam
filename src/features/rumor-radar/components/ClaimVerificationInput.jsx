@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Search,
@@ -17,7 +17,7 @@ import { Alert } from '@/components/ui/Alert';
 import { fadeUp, safeMotion } from '@/lib/motion';
 import { useTranslation } from '@/context/LanguageContext';
 import { getStatusMeta } from '../data/radarData';
-import { verifyClaim } from '@/services/amalApi';
+import { verifyClaim, isAbortError } from '@/services/amalApi';
 
 /**
  * Claim Verification Input & Analysis Component
@@ -33,6 +33,9 @@ export function ClaimVerificationInput({ onAnalysisResult }) {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [activeAnalysis, setActiveAnalysis] = useState(null);
+  const abortControllerRef = useRef(null);
+
+  useEffect(() => () => abortControllerRef.current?.abort(), []);
 
   const handleVerify = async (e) => {
     e.preventDefault();
@@ -50,12 +53,16 @@ export function ClaimVerificationInput({ onAnalysisResult }) {
       return;
     }
 
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setSubmittedText(trimmed);
     setIsAnalyzing(true);
     setActiveAnalysis(null);
 
     try {
-      const result = await verifyClaim(trimmed, language);
+      const result = await verifyClaim(trimmed, language, { signal: controller.signal });
       const analysisWithText = { ...result, claimText: trimmed };
       setActiveAnalysis(analysisWithText);
       try {
@@ -64,6 +71,7 @@ export function ClaimVerificationInput({ onAnalysisResult }) {
         console.warn('Failed to update feed with verified claim:', feedError);
       }
     } catch (error) {
+      if (isAbortError(error)) return;
       let message;
       if (error?.code === 'UNAUTHORIZED') {
         message = isEn
@@ -84,11 +92,15 @@ export function ClaimVerificationInput({ onAnalysisResult }) {
       }
       setErrorMessage(`${message}${error?.requestId ? ` (${error.requestId})` : ''}`);
     } finally {
-      setIsAnalyzing(false);
+      if (abortControllerRef.current === controller) {
+        setIsAnalyzing(false);
+      }
     }
   };
 
   const handleReset = () => {
+    abortControllerRef.current?.abort();
+    setIsAnalyzing(false);
     setClaimInput('');
     setSubmittedText('');
     setErrorMessage('');
@@ -270,12 +282,29 @@ export function ClaimVerificationInput({ onAnalysisResult }) {
                   <span className="text-xs font-bold text-text-secondary block">
                     {isEn ? 'Factors Influencing Assessment:' : 'العوامل التي أثرت في التقييم:'}
                   </span>
-                  {activeAnalysis.ai_enhanced && (
-                    <Badge variant="primary" size="sm" className="gap-1 text-[11px]">
-                      <Sparkles className="h-3 w-3" aria-hidden="true" />
-                      <span>{isEn ? 'AI-Enhanced Analysis' : 'تحليل مُحسَّن بالذكاء الاصطناعي'}</span>
-                    </Badge>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {activeAnalysis.ai_enhanced && (activeAnalysis.ai_stance_label || activeAnalysis.ai_stance_label_en) && (
+                      <Badge
+                        variant={
+                          activeAnalysis.ai_stance === 'supported'
+                            ? 'safe'
+                            : activeAnalysis.ai_stance === 'misleading'
+                            ? 'elevated'
+                            : 'attention'
+                        }
+                        size="sm"
+                        className="text-[11px] font-semibold"
+                      >
+                        {isEn ? activeAnalysis.ai_stance_label_en : activeAnalysis.ai_stance_label}
+                      </Badge>
+                    )}
+                    {activeAnalysis.ai_enhanced && (
+                      <Badge variant="primary" size="sm" className="gap-1 text-[11px]">
+                        <Sparkles className="h-3 w-3" aria-hidden="true" />
+                        <span>{isEn ? 'AI-Powered Analysis' : 'تحليل مدعوم بنموذج الذكاء الاصطناعي'}</span>
+                      </Badge>
+                    )}
+                  </div>
                 </div>
                 <p className="text-xs text-text-secondary leading-relaxed bg-surface-card p-3 rounded-xl border border-surface-border">
                   {isEn ? activeAnalysis.explanationEn : activeAnalysis.explanation}
@@ -326,7 +355,11 @@ export function ClaimVerificationInput({ onAnalysisResult }) {
                   </div>
                 ) : (
                   <p className="text-xs text-text-muted italic bg-surface-card p-3 rounded-xl border border-surface-border">
-                    {isEn
+                    {activeAnalysis.ai_enhanced
+                      ? isEn
+                        ? 'No exact match in the local evidence archive; the analysis above draws on the AI model scientific assessment.'
+                        : 'لم يتطابق النص حرفياً مع أرشيف الأدلة المحلية المختصر، لذا يقدّم الرد أعلاه تقييماً علمياً مباشراً من نموذج الذكاء الاصطناعي.'
+                      : isEn
                       ? 'No authoritative records available yet for this specific phrasing.'
                       : 'لم يتم العثور على مصادر كافية للمراجعة حتى الآن.'}
                   </p>
